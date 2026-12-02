@@ -28,6 +28,7 @@ import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance, type Pool } from './SiteTerrain';
 import { SiteIntake, shapeIntakeGround } from './SiteIntake';
 import { SitePipes, type PipesData } from './SitePipes';
+import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
 let START = { x: -268, z: 200 };
@@ -61,6 +62,7 @@ export class SiteEngine {
   private origin: FloatingOrigin;
   private wtp: SiteWtp;
   private intake?: SiteWtp;
+  private intakeMech?: SiteIntakeMech;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
   private lifeP = new THREE.Vector3();
@@ -198,7 +200,12 @@ export class SiteEngine {
     if (intake) {
       this.intake = new SiteWtp(terrain, intake, physics, this.env.skyUniforms);
       root.add(this.intake.root);
-      if (intake.civil) this.intake.root.add(new SiteIntake(intake.civil, physics, this.intake, intakePools).root);
+      if (intake.civil) {
+        this.intake.root.add(new SiteIntake(intake.civil, physics, this.intake, intakePools).root);
+        // mechanical: screens, gates, scraper, sludge pump, the four raw water pumps and their valves (M-01 .. M-04)
+        this.intakeMech = new SiteIntakeMech(intake.civil, physics, this.intake);
+        this.intake.root.add(this.intakeMech.root);
+      }
     }
     // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
     if (pipes) root.add(new SitePipes(pipes, terrain, physics, this.wtp).root);
@@ -327,6 +334,7 @@ export class SiteEngine {
 
     this.player.update(dt, alpha);
     this.staff.update(dt);
+    this.intakeMech?.update(dt);
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
     this.orbit.allowUnderwater = this.player.active && !this.player.inVehicle && this.player.swimming;

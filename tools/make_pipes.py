@@ -95,8 +95,9 @@ CLEAR = -0.8  # pipe axis 0.8 m inside the road edge (HDD under the bituminous c
 pump = next(b for b in INT['civil']['boxes'] if b['id'] == 'reservoir')
 gate_i = INT['gate']['x']
 c, s = math.cos(pump['yaw']), math.sin(pump['yaw'])
-# the pump room's face towards the gate (model -X side), 1.2 m out
-start = [pump['x'] - (pump['L'] / 2 + 1.2) * c, pump['z'] + (pump['L'] / 2 + 1.2) * s]
+# the DN450 header leaves the pump room through its +Z wall at model x +1.0 and drops to the main 1.2 m out (SiteIntakeMech)
+mx, mz = 1.0, pump['W'] / 2 + 1.2
+start = [pump['x'] + mx * c + mz * s, pump['z'] - mx * s + mz * c]
 # intake-link runs gate -> mill road end; the mill road runs N7 -> intake. Reverse it so the main runs intake -> WTP.
 mill = list(reversed(MILL))
 s_jn7 = project(N7, MILL[0])               # mill road on N7 (CH 0+880, bend at Afil Gate bazar)
