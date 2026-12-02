@@ -27,6 +27,7 @@ import { setSiteHoles, setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance, type Pool } from './SiteTerrain';
 import { SiteIntake, shapeIntakeGround } from './SiteIntake';
+import { SitePipes, type PipesData } from './SitePipes';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
 let START = { x: -268, z: 200 };
@@ -69,12 +70,13 @@ export class SiteEngine {
     const base = import.meta.env.BASE_URL + 'site/';
     progress(0.15, 'Loading physics and DEM…');
     const bus = new EventBus<EngineEvents>();
-    const [physics, data, layout, plan, intake] = await Promise.all([
+    const [physics, data, layout, plan, intake, pipes] = await Promise.all([
       PhysicsWorld.create(bus),
       loadSiteData(base),
       fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
       fetch(base + 'wtp.json').then((r) => r.json() as Promise<WtpPlan>),
       fetch(base + 'intake.json').then((r) => r.json() as Promise<WtpPlan>),
+      fetch(base + 'pipes.json').then((r) => r.json() as Promise<PipesData>),
     ]);
     progress(0.4, 'Loading the WTP model…');
     const model = plan.model ? await new GLTFLoader().loadAsync(base + plan.model.file).then((g) => g.scene).catch(() => undefined) : undefined;
@@ -123,7 +125,7 @@ export class SiteEngine {
     let nx = ez / el, nz = -ex / el;
     if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
     START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
-    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools);
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools, pipes);
   }
 
   private constructor(
@@ -138,6 +140,7 @@ export class SiteEngine {
     model?: THREE.Object3D,
     intake?: WtpPlan,
     intakePools: Pool[] = [],
+    pipes?: PipesData,
   ) {
     this.bus = bus;
     const t = terrain;
@@ -197,6 +200,8 @@ export class SiteEngine {
       root.add(this.intake.root);
       if (intake.civil) this.intake.root.add(new SiteIntake(intake.civil, physics, this.intake, intakePools).root);
     }
+    // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
+    if (pipes) root.add(new SitePipes(pipes, terrain, physics, this.wtp).root);
 
     const terrainApi = terrain as unknown as TerrainGenerator;
     const terrainPhysics = { hasColliderAt: () => true } as unknown as TerrainPhysics;
@@ -260,6 +265,8 @@ export class SiteEngine {
         this.cams.freeFly.pitch = ((pitch || -20) * Math.PI) / 180;
       }
     }
+    // ?xray : open with the ground see-through (as U)
+    if (new URLSearchParams(location.search).has('xray')) this.setGroundXray(true);
     this.loop.start();
   }
 
@@ -315,6 +322,7 @@ export class SiteEngine {
     }
     if (inp.wasPressed('KeyH')) this.hud.toggleHelp();
     if (inp.wasPressed('KeyM')) this.hud.toggleMap();
+    if (inp.wasPressed('KeyU')) this.setGroundXray(!this.xray);
     if (inp.wasPressed('Backslash')) this.env.setTimeMode(this.env.timeMode === 'day' ? 'cycle' : 'day');
 
     this.player.update(dt, alpha);
@@ -345,6 +353,25 @@ export class SiteEngine {
     this.renderer.render(this.scene, this.camera);
     inp.endFrame();
   };
+  private xray = false;
+  /** U: the ground (terrain, WTP / intake pads, road surfaces) drawn see-through, to show the buried pipes. */
+  private setGroundXray(on: boolean): void {
+    this.xray = on;
+    const seen = new Set<THREE.Material>();
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        if (!mat.userData.ground || seen.has(mat)) continue;
+        seen.add(mat);
+        mat.transparent = on;
+        mat.opacity = on ? 0.28 : 1;
+        mat.depthWrite = !on;
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
   private jeepPos = new THREE.Vector3();
   private overshoot = { x: 0, z: 0 };
   private tmp2 = new THREE.Vector3();

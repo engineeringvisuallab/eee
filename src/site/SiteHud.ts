@@ -50,7 +50,7 @@ export class SiteHud {
       '<b>Afilgate WTP site</b> · click the view to look with the mouse',
       '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump / swim up / handbrake',
       '<kbd>P</kbd> eye view (walking or driver seat) · <kbd>V</kbd> free camera (<kbd>Q</kbd>/<kbd>E</kbd> down/up, wheel = speed, <kbd>T</kbd> = put the player here)',
-      '<kbd>F</kbd> get in / out of the Jeep · <kbd>R</kbd> reset Jeep · <kbd>C</kbd> dive · <kbd>M</kbd> map · <kbd>\\</kbd> day / day-night · <kbd>H</kbd> hide this',
+      '<kbd>F</kbd> get in / out of the Jeep · <kbd>R</kbd> reset Jeep · <kbd>C</kbd> dive · <kbd>M</kbd> map · <kbd>U</kbd> see buried pipes · <kbd>\\</kbd> day / day-night · <kbd>H</kbd> hide this',
     ].join('<br>');
     this.mapBox = div('sh-map');
     this.map = document.createElement('canvas');

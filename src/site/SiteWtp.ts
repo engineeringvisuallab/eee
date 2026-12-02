@@ -345,6 +345,7 @@ export class SiteWtp {
     const padMat = new THREE.MeshLambertMaterial({ map: tex, color: new THREE.Color().setScalar(0.62), polygonOffset: true, polygonOffsetFactor: -2 });
     padMat.onBeforeCompile = (sh) => applySiteHoles(sh);
     padMat.customProgramCacheKey = () => 'wtp-pad-holes';
+    padMat.userData.ground = true;
     const mesh = new THREE.Mesh(geo, padMat);
     mesh.receiveShadow = true;
     mesh.name = 'wtp-pad';

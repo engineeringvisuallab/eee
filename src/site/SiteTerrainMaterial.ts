@@ -162,6 +162,7 @@ export function siteTerrainMaterial(waterY: number): THREE.MeshLambertMaterial {
   if (shared) return shared;
   const G = getGroundTextures();
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  m.userData.ground = true; // see-through with U (buried pipes)
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uOrigin,

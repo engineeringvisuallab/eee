@@ -127,6 +127,7 @@ export class SiteRoads {
     g.setIndex(idx);
     g.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ map: roadTexture(kind), polygonOffset: true, polygonOffsetFactor: -3 - order, polygonOffsetUnits: -3 - order, side: THREE.DoubleSide });
+    mat.userData.ground = true;
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
     m.name = 'road-' + kind;
