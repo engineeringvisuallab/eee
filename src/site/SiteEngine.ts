@@ -1,0 +1,370 @@
+import * as THREE from 'three';
+import { Config } from '../core/Config';
+import { EventBus, type Bus, type EngineEvents } from '../core/EventBus';
+import { GameLoop } from '../core/GameLoop';
+import { Time } from '../core/Time';
+import { SHADOW_SPECS } from '../core/ShadowQuality';
+import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { InputManager } from '../input/InputManager';
+import { CameraController } from '../camera/CameraController';
+import { OrbitCamera } from '../camera/OrbitCamera';
+import { FirstPersonCamera } from '../camera/FirstPersonCamera';
+import { DriverCamera } from '../camera/DriverCamera';
+import { Player } from '../characters/Player';
+import { Vehicle, type DriveInput } from '../vehicles/Vehicle';
+import { JEEP } from '../vehicles/VehicleSpec';
+import { Environment } from '../environment/Environment';
+import { FloatingOrigin } from '../world/FloatingOrigin';
+import { setSiteRect } from '../world/WorldGrid';
+import type { TerrainGenerator, TerrainPhysics } from '../terrain';
+import { SiteTerrain, loadSiteData } from './SiteTerrain';
+import { SiteWorld, type SiteLayout } from './SiteWorld';
+import { SiteHud } from './SiteHud';
+import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
+import { polyDistance } from './SiteTerrain';
+
+/** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
+let START = { x: -268, z: 200 };
+/** Tree kinds used for the WTP planting (TreeAssets kind indices, same as site.json). */
+const WTP_TREE_KINDS = [0, 3, 8, 11, 15];
+
+/**
+ * AFILGATE WTP SITE: a small engine that reuses the game's player, cameras, Jeep, water, trees and houses on the real site
+ * (COP90 DEM + satellite image + carved Bhairab River). Nothing else of the game is loaded.
+ */
+export class SiteEngine {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private bus: Bus = new EventBus<EngineEvents>();
+  private time = new Time();
+  private loop: GameLoop;
+  private input: InputManager;
+  private cams: CameraController;
+  private orbit: OrbitCamera;
+  private firstPerson: FirstPersonCamera;
+  private fpActive = false;
+  private player: Player;
+  private jeep: Vehicle;
+  private driving = false;
+  private env: Environment;
+  private world: SiteWorld;
+  private hud: SiteHud;
+  private drive: DriveInput = { throttle: false, brake: false, steer: 0, handbrake: false };
+  private tmp = new THREE.Vector3();
+  private origin: FloatingOrigin;
+  private wtp: SiteWtp;
+
+  static async create(container: HTMLElement, progress: (f: number, msg: string) => void): Promise<SiteEngine> {
+    const base = import.meta.env.BASE_URL + 'site/';
+    progress(0.15, 'Loading physics and DEM…');
+    const bus = new EventBus<EngineEvents>();
+    const [physics, data, layout, plan] = await Promise.all([
+      PhysicsWorld.create(bus),
+      loadSiteData(base),
+      fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
+      fetch(base + 'wtp.json').then((r) => r.json() as Promise<WtpPlan>),
+    ]);
+    progress(0.5, 'Building terrain, river, trees and houses…');
+    await new Promise((r) => setTimeout(r, 30));
+    const terrain = new SiteTerrain(data);
+    shapeWtpGround(terrain, plan);
+    // the WTP replaces whatever the satellite-traced houses/trees had inside the boundary
+    layout.houses = layout.houses.filter((h) => polyDistance(plan.boundary, h.x, h.z) > 4);
+    layout.trees = layout.trees.filter((tr) => polyDistance(plan.boundary, tr.x, tr.z) > 2);
+    plan.trees.forEach(([x, z], i) => layout.trees.push({ x, z, k: WTP_TREE_KINDS[i % WTP_TREE_KINDS.length], s: 0.5 + ((i * 37) % 20) / 100, r: (i * 2.399) % 6.283 }));
+    // start outside the main gate, facing it
+    const g = plan.gate;
+    const ex = g.b[0] - g.a[0], ez = g.b[1] - g.a[1];
+    const el = Math.hypot(ex, ez) || 1;
+    let nx = ez / el, nz = -ex / el;
+    if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
+    START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz });
+  }
+
+  private constructor(
+    private container: HTMLElement,
+    bus: Bus,
+    private physics: PhysicsWorld,
+    private terrain: SiteTerrain,
+    layout: SiteLayout,
+    base: string,
+    plan: WtpPlan,
+    gateOut: { nx: number; nz: number },
+  ) {
+    this.bus = bus;
+    const t = terrain;
+    setSiteRect([t.x0, t.x1, t.z0, t.z1]);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(Config.camera.fov, container.clientWidth / container.clientHeight, 0.3, 6000);
+    this.scene.add(this.camera);
+    this.env = new Environment(this.scene);
+    this.env.setTimeMode('day');
+    this.env.applyShadow('medium', SHADOW_SPECS.medium);
+
+    const root = new THREE.Group();
+    this.scene.add(root);
+    this.origin = new FloatingOrigin(root, bus);
+    this.world = new SiteWorld(terrain, layout, physics, this.env.skyUniforms, base, this.renderer);
+    root.add(this.world.root);
+    this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms);
+    root.add(this.wtp.root);
+
+    const terrainApi = terrain as unknown as TerrainGenerator;
+    const terrainPhysics = { hasColliderAt: () => true } as unknown as TerrainPhysics;
+
+    this.input = new InputManager(this.renderer.domElement, bus);
+    this.cams = new CameraController(this.camera, this.input);
+
+    const spawn = new THREE.Vector3(START.x, t.heightAt(START.x, START.z) + Config.player.height / 2 + 0.2, START.z);
+    this.player = new Player(
+      {
+        physics,
+        terrain: terrainApi,
+        terrainPhysics,
+        origin: this.origin,
+        scene: this.scene,
+        bus,
+        input: this.input,
+        getCameraYaw: () => this.orbit.yaw,
+        getCameraElevation: () => this.orbit.elevation,
+        findTree: (wx, wz, reach) => this.world.findTree(wx, wz, reach),
+        hint: (text) => this.hud.toast(text),
+        isOxygenUnlimited: () => false,
+        onBlackout: () => this.hud.toast('😵 Out of breath — brought back to the surface'),
+      },
+      spawn,
+    );
+    this.orbit = new OrbitCamera(this.camera, this.input, this.player, physics, terrainApi, this.origin);
+    this.cams.setOrbit(this.orbit);
+    this.cams.useOrbit();
+    this.firstPerson = new FirstPersonCamera(this.camera, this.input, this.player, physics, terrainApi, this.origin, this.orbit, this.camera.fov);
+    this.cams.setFirstPersonCamera(this.firstPerson);
+    this.cams.setDriverCamera(new DriverCamera(this.camera, this.input, () => (this.driving ? this.jeep : null)));
+
+    // the Jeep, parked beside the player outside the main gate, nose towards the gate
+    const jx = START.x - gateOut.nz * 7 + gateOut.nx * 2;
+    const jz = START.z + gateOut.nx * 7 + gateOut.nz * 2;
+    this.jeep = new Vehicle({ physics, terrain: terrainApi, origin: this.origin, scene: this.scene, bus }, JEEP, new THREE.Vector3(jx, t.heightAt(jx, jz) + 1.2, jz), Math.atan2(gateOut.nx, gateOut.nz));
+    this.orbit.yaw = Math.atan2(gateOut.nx, gateOut.nz);
+    this.jeep.setEnabled(true);
+
+    this.hud = new SiteHud(container, terrain, base);
+    this.loop = new GameLoop(this.time, this.fixedUpdate, this.render);
+    window.addEventListener('resize', this.onResize);
+  }
+
+  start(): void {
+    // ?cam=x,y,z,yawDeg,pitchDeg : open in the free camera at that spot (local metres), handy for sharing a view
+    const cam = new URLSearchParams(location.search).get('cam');
+    if (cam) {
+      const [x, y, z, yaw, pitch] = cam.split(',').map(Number);
+      if ([x, y, z].every(Number.isFinite)) {
+        this.toggleFreeFly();
+        this.camera.position.set(x, y, z);
+        this.cams.freeFly.yaw = ((yaw || 0) * Math.PI) / 180;
+        this.cams.freeFly.pitch = ((pitch || -20) * Math.PI) / 180;
+      }
+    }
+    this.loop.start();
+  }
+
+  private fixedUpdate = (dt: number): void => {
+    this.player.fixedUpdate(dt);
+    if (this.driving) {
+      const k = (c: string) => this.input.isDown(c);
+      this.drive.throttle = k('KeyW') || k('ArrowUp');
+      this.drive.brake = k('KeyS') || k('ArrowDown');
+      this.drive.steer = (k('KeyA') || k('ArrowLeft') ? 1 : 0) - (k('KeyD') || k('ArrowRight') ? 1 : 0);
+      const td = this.input.touchDrive;
+      if (td.active) {
+        if (td.steerAxis !== 0) this.drive.steer = -td.steerAxis;
+        if (td.brake) {
+          this.drive.brake = true;
+          this.drive.throttle = false;
+        } else if (td.gas) this.drive.throttle = true;
+        else if (td.easy && this.jeep.forwardSpeed < td.cruiseMps) this.drive.throttle = true;
+      }
+      this.drive.handbrake = k('Space');
+    }
+    this.jeep.fixedUpdate(dt, this.driving ? this.drive : null);
+    this.physics.step();
+    this.player.afterStep();
+    this.jeep.afterStep();
+  };
+
+  private render = (dt: number, alpha: number): void => {
+    const inp = this.input;
+    if (inp.touchEnabled) inp.setTouchMode(this.cams.isFreeFly ? 'fly' : this.driving ? 'car' : 'foot', {});
+    // F / Enter: get in / out of the Jeep
+    if (inp.wasPressed('KeyF') || inp.wasPressed('Enter')) this.toggleJeep();
+    if (this.driving) {
+      if (inp.wasPressed('KeyE')) this.jeep.powertrain.requestShift(1);
+      if (inp.wasPressed('KeyQ')) this.jeep.powertrain.requestShift(-1);
+      if (inp.wasPressed('KeyG')) this.jeep.powertrain.auto = !this.jeep.powertrain.auto;
+    }
+    if (inp.wasPressed('KeyR')) this.jeep.reset();
+    // P: eye view (on foot: first person; in the Jeep: driver's seat)
+    if (inp.wasPressed('KeyP')) {
+      if (this.driving) this.setDriverView(!this.cams.isDriverView);
+      else this.setFirstPerson(!this.fpActive);
+    }
+    if (this.fpActive && (this.player.swimming || this.driving || this.cams.isFreeFly)) this.setFirstPerson(false);
+    // V: free camera; T (in free camera): bring the player here
+    if (inp.wasPressed('KeyV') && !this.driving) this.toggleFreeFly();
+    if (this.cams.isFreeFly && inp.wasPressed('KeyT')) {
+      this.origin.toWorld(this.camera.position, this.tmp);
+      this.tmp.y = Math.max(this.tmp.y, this.terrain.heightAt(this.tmp.x, this.tmp.z) + 2);
+      this.player.teleportTo(this.tmp);
+      this.toggleFreeFly();
+    }
+    if (inp.wasPressed('KeyH')) this.hud.toggleHelp();
+    if (inp.wasPressed('KeyM')) this.hud.toggleMap();
+    if (inp.wasPressed('Backslash')) this.env.setTimeMode(this.env.timeMode === 'day' ? 'cycle' : 'day');
+
+    this.player.update(dt, alpha);
+    this.jeep.tick(dt);
+    this.jeep.update(alpha, 0);
+    this.orbit.allowUnderwater = this.player.active && !this.player.inVehicle && this.player.swimming;
+    this.cams.update(dt);
+    if (this.fpActive && this.cams.isFirstPerson) this.player.setLookFacing(this.firstPerson.heading);
+    if (this.cams.isFreeFly) this.clampFreeCamera();
+
+    this.env.update(this.camera, dt);
+    this.world.update(this.time.elapsed);
+    this.wtp.update(this.time.elapsed, this.camera);
+    this.origin.update(this.camera);
+
+    // HUD: where am I (real coordinates)
+    const focus = this.cams.isFreeFly ? this.camera.position : this.driving ? this.jeep.getWorldPosition(this.tmp) : this.player.getWorldPosition(this.tmp);
+    const mode = this.cams.isFreeFly ? 'Free camera' : this.driving ? (this.cams.isDriverView ? 'Jeep · driver eye' : 'Jeep') : this.fpActive ? 'Eye view (walking)' : this.player.swimming ? 'Swimming' : 'Player view';
+    const tel = this.driving ? this.jeep.telemetry() : null;
+    const yaw = this.cams.isFreeFly ? this.cams.freeFly.yaw : this.orbit.yaw;
+    this.jeep.getWorldPosition(this.jeepPos);
+    this.hud.update(focus, yaw, mode, tel, this.jeepPos, !this.driving && !this.cams.isFreeFly && this.player.getWorldPosition(this.tmp2).distanceTo(this.jeepPos) < 5);
+
+    this.renderer.render(this.scene, this.camera);
+    inp.endFrame();
+  };
+  private jeepPos = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+
+  /** The free camera stays above the ground and inside the satellite image. */
+  private clampFreeCamera(): void {
+    const p = this.camera.position;
+    const t = this.terrain;
+    p.x = Math.max(t.x0, Math.min(t.x1, p.x));
+    p.z = Math.max(t.z0, Math.min(t.z1, p.z));
+    const g = Math.max(t.heightAt(p.x, p.z), t.water);
+    p.y = Math.max(g + 1.2, Math.min(800, p.y));
+  }
+
+  private toggleJeep(): void {
+    if (this.cams.isFreeFly) return;
+    const v = this.jeep;
+    if (this.driving) {
+      if (Math.abs(v.forwardSpeed) > 3) {
+        this.hud.toast('Slow down to get out');
+        return;
+      }
+      if (this.cams.isDriverView) this.setDriverView(false);
+      v.openDoor(1.1);
+      v.doorPosition(this.tmp);
+      const g = Math.max(this.terrain.heightAt(this.tmp.x, this.tmp.z), this.terrain.water);
+      this.tmp.y = g + Config.player.height / 2 + 0.3;
+      v.removeDriver();
+      v.occupied = false;
+      this.driving = false;
+      this.player.setInVehicle(false);
+      this.player.teleportTo(this.tmp);
+      this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
+      return;
+    }
+    this.player.getWorldPosition(this.tmp);
+    v.getWorldPosition(this.tmp2);
+    if (this.tmp.distanceTo(this.tmp2) > 5) {
+      this.hud.toast('Walk to the Jeep first (the 🚙 marker on the map)');
+      return;
+    }
+    if (this.fpActive) this.setFirstPerson(false);
+    v.openDoor(0.9);
+    v.seatDriver('player');
+    v.occupied = true;
+    v.setEnabled(true);
+    this.driving = true;
+    this.player.setInVehicle(true);
+    const cam = v.spec.camera ?? { dist: 9, min: 5, max: 28 };
+    this.orbit.setTarget(v, cam.dist, cam.min, cam.max);
+  }
+
+  private setDriverView(on: boolean): void {
+    if (on) {
+      if (this.cams.enterDriverView()) this.jeep.setPlayerVisible(false);
+    } else {
+      this.cams.exitDriverView();
+      this.jeep.setPlayerVisible(true);
+    }
+  }
+
+  private setFirstPerson(on: boolean): void {
+    if (on) {
+      const p = this.player;
+      if (this.fpActive || !p.ready || p.inVehicle || p.swimming || this.cams.isFreeFly) return;
+      if (!this.cams.enterFirstPerson()) return;
+      this.fpActive = true;
+      p.model.setFirstPerson(true);
+      p.setLookFacing(this.firstPerson.heading);
+    } else {
+      if (!this.fpActive) return;
+      this.fpActive = false;
+      this.cams.exitFirstPerson();
+      this.player.model.setFirstPerson(false);
+      this.player.setLookFacing(null);
+    }
+  }
+
+  private toggleFreeFly(): void {
+    if (this.fpActive) this.setFirstPerson(false);
+    this.cams.toggle();
+    this.player.active = !this.cams.isFreeFly;
+  }
+
+  private onResize = (): void => {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+}
+
+/** Nearest point of a polyline and the unit direction of that segment (start -> end). */
+function nearestOnRoad(poly: [number, number][], x: number, z: number): { x: number; z: number; dx: number; dz: number } {
+  let best = { x, z, dx: 0, dz: -1 };
+  let bd = Infinity;
+  for (let i = 0; i + 1 < poly.length; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[i + 1];
+    const vx = bx - ax;
+    const vz = bz - az;
+    const L2 = vx * vx + vz * vz || 1;
+    const u = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+    const px = ax + vx * u;
+    const pz = az + vz * u;
+    const d = Math.hypot(px - x, pz - z);
+    if (d < bd) {
+      bd = d;
+      const L = Math.sqrt(L2);
+      best = { x: px, z: pz, dx: vx / L, dz: vz / L };
+    }
+  }
+  return best;
+}
