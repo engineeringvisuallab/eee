@@ -88,7 +88,7 @@ hcm = np.round(height * 100).astype(np.int16)
 hcm.tofile(OUT + '/height.bin')
 (river.astype(np.uint8) * 255).tofile(OUT + '/river.bin')
 
-# ---- playable boundary: the non-white part of the river image (rv_mask.py -> /tmp/rv/play10.npy, cells of 10 image px)
+# ---- playable boundary: the whole river image (the non-white trace below is kept for reference only) (rv_mask.py -> /tmp/rv/play10.npy, cells of 10 image px)
 play = np.load('/tmp/rv/play10.npy')
 C = 10
 ny_, nx_ = play.shape
@@ -120,7 +120,8 @@ loop = max(loops, key=lambda l: abs(area(l)))
 simp = [p for k, p in enumerate(loop) if not ((loop[k - 1][0] == p[0] == loop[(k + 1) % len(loop)][0]) or (loop[k - 1][1] == p[1] == loop[(k + 1) % len(loop)][1]))]
 # cell corners -> image px (the image edge stays the image edge) -> local m
 def cpx(v, n, full): return min(full, v * C) if v < n else full
-playpoly = [[round(c, 2) for c in rpix_to_local(cpx(p[0], nx_, gr.W), cpx(p[1], ny_, gr.H))] for p in simp]
+# the user: the boundary is the whole image (its full rectangle), the white parts are inside too
+playpoly = [[round(c, 2) for c in rpix_to_local(px, py)] for px, py in [(0, 0), (gr.W, 0), (gr.W, gr.H), (0, gr.H)]]
 print('play polygon', len(playpoly), 'vertices')
 
 meta = dict(nx=nx, nz=nz, step=STEP, x0=float(x0), z0=float(z0), sizeX=(nx - 1) * STEP, sizeZ=(nz - 1) * STEP, water=WATER, maxDepth=MAXD,

@@ -15,20 +15,26 @@ const CSS = `
 .sh-cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,255,255,.75);pointer-events:none}
 `;
 
-/** Small on-screen panels: where you are (real UTM coordinates), keys, a mini map of the satellite image. */
+/** What the mini map shows besides the river: roads (local x, z points, width m) and the plant sites (boundary polygons). */
+export interface SiteMapData {
+  roads: { pts: [number, number][]; width: number; major?: boolean }[];
+  sites: { name: string; poly: [number, number][] }[];
+}
+
+/** Small on-screen panels: where you are (real UTM coordinates), keys, a drawn mini map of the game (river, roads, plant sites). */
 export class SiteHud {
   private info: HTMLDivElement;
   private help: HTMLDivElement;
   private mapBox: HTMLDivElement;
   private map: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private img = new Image();
+  private base: HTMLCanvasElement;
   private toastEl: HTMLDivElement;
   private prompt: HTMLDivElement;
   private toastTimer = 0;
   private frame = 0;
 
-  constructor(parent: HTMLElement, private terrain: SiteTerrain, base: string) {
+  constructor(parent: HTMLElement, private terrain: SiteTerrain, mapData: SiteMapData) {
     const st = document.createElement('style');
     st.textContent = CSS;
     document.head.appendChild(st);
@@ -53,7 +59,7 @@ export class SiteHud {
     this.map.height = Math.round((w * (terrain.z1 - terrain.z0)) / (terrain.x1 - terrain.x0));
     this.mapBox.appendChild(this.map);
     this.ctx = this.map.getContext('2d')!;
-    this.img.src = base + 'sat_map.jpg';
+    this.base = drawBaseMap(terrain, mapData, this.map.width * 2, this.map.height * 2);
     this.toastEl = div('sh-toast');
     this.prompt = div('sh-prompt');
     this.prompt.style.display = 'none';
@@ -95,11 +101,7 @@ export class SiteHud {
     const H = this.map.height;
     const px = (x: number) => ((x - t.x0) / (t.x1 - t.x0)) * W;
     const pz = (z: number) => ((z - t.z0) / (t.z1 - t.z0)) * H;
-    if (this.img.complete && this.img.naturalWidth) c.drawImage(this.img, 0, 0, W, H);
-    else {
-      c.fillStyle = '#244';
-      c.fillRect(0, 0, W, H);
-    }
+    c.drawImage(this.base, 0, 0, W, H);
     c.font = '13px sans-serif';
     c.fillText('🚙', px(jeep.x) - 8, pz(jeep.z) + 5);
     const x = px(focus.x);
@@ -116,4 +118,75 @@ export class SiteHud {
     c.fill();
     c.stroke();
   }
+}
+
+/** The mini map drawn once from the game data: land, the Bhairab (river mask), roads and the plant sites. */
+function drawBaseMap(t: SiteTerrain, d: SiteMapData, W: number, H: number): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const c = cv.getContext('2d')!;
+  const sx = W / (t.x1 - t.x0);
+  const sz = H / (t.z1 - t.z0);
+  const px = (x: number) => (x - t.x0) * sx;
+  const pz = (z: number) => (z - t.z0) * sz;
+  // land + river
+  const img = c.createImageData(W, H);
+  const land = [214, 226, 196];
+  const water = [110, 170, 214];
+  for (let j = 0; j < H; j++) {
+    const z = t.z0 + (j + 0.5) / sz;
+    for (let i = 0; i < W; i++) {
+      const x = t.x0 + (i + 0.5) / sx;
+      const r = Math.min(1, Math.max(0, (t.riverAt(x, z) - 0.25) * 2));
+      const k = (j * W + i) * 4;
+      for (let ch = 0; ch < 3; ch++) img.data[k + ch] = land[ch] + (water[ch] - land[ch]) * r;
+      img.data[k + 3] = 255;
+    }
+  }
+  c.putImageData(img, 0, 0);
+  // roads: grey edge, white / yellow fill
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  const line = (pts: [number, number][]) => {
+    c.beginPath();
+    pts.forEach(([x, z], k) => (k ? c.lineTo(px(x), pz(z)) : c.moveTo(px(x), pz(z))));
+    c.stroke();
+  };
+  for (const pass of [0, 1]) {
+    for (const r of d.roads) {
+      const w = Math.max(r.major ? 3 : 1.6, r.width * sx);
+      c.lineWidth = pass ? w : w + 1.6;
+      c.strokeStyle = pass ? (r.major ? '#f6d878' : '#ffffff') : '#8a8f86';
+      line(r.pts);
+    }
+  }
+  // plant sites
+  c.font = 'bold 22px system-ui, sans-serif';
+  c.textAlign = 'center';
+  for (const s of d.sites) {
+    c.beginPath();
+    s.poly.forEach(([x, z], k) => (k ? c.lineTo(px(x), pz(z)) : c.moveTo(px(x), pz(z))));
+    c.closePath();
+    c.fillStyle = '#e8a75a';
+    c.strokeStyle = '#8a4b12';
+    c.lineWidth = 2;
+    c.fill();
+    c.stroke();
+    let cx = 0;
+    let cz = 0;
+    for (const [x, z] of s.poly) {
+      cx += x;
+      cz += z;
+    }
+    cx /= s.poly.length;
+    cz /= s.poly.length;
+    const ty = pz(cz) - Math.max(...s.poly.map(([, z]) => Math.abs(pz(z) - pz(cz)))) - 6;
+    c.lineWidth = 3;
+    c.strokeStyle = 'rgba(255,255,255,.9)';
+    c.strokeText(s.name, px(cx), ty);
+    c.fillStyle = '#5a2e08';
+    c.fillText(s.name, px(cx), ty);
+  }
+  return cv;
 }

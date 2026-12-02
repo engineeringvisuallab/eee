@@ -20,7 +20,7 @@ import { setSitePlayable, setSiteRect, playableOvershoot } from '../world/WorldG
 import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
-import { SiteHud } from './SiteHud';
+import { SiteHud, type SiteMapData } from './SiteHud';
 import { setSiteHoles, setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance, type Pool } from './SiteTerrain';
@@ -188,7 +188,12 @@ export class SiteEngine {
     this.orbit.yaw = Math.atan2(gateOut.nx, gateOut.nz);
     this.jeep.setEnabled(true);
 
-    this.hud = new SiteHud(container, terrain, base);
+    const mapRoads: SiteMapData['roads'] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? (k === 'highway' ? 10 : 6), major: k === 'highway' }));
+    for (const r of plan.roads) mapRoads.push({ pts: r.pts, width: r.width });
+    if (intake) for (const r of intake.roads) mapRoads.push({ pts: r.pts, width: r.width });
+    const sites: SiteMapData['sites'] = [{ name: 'WTP', poly: plan.boundary }];
+    if (intake) sites.push({ name: 'Intake', poly: intake.boundary });
+    this.hud = new SiteHud(container, terrain, { roads: mapRoads, sites });
     this.loop = new GameLoop(this.time, this.fixedUpdate, this.render);
     window.addEventListener('resize', this.onResize);
   }
