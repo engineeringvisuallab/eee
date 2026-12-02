@@ -206,6 +206,8 @@ export class Vehicle implements OrbitTarget {
   readonly passengers: Person[] = [];
   /** 100 = new, 0 = on fire and about to blow up. */
   hp = 100;
+  /** Never damaged, never catches fire or blows up (the Afilgate site: no vehicle is wrecked or burnt). */
+  indestructible = false;
   /** Fuel tank / battery level 0..1 (see Energy.ts). Only the vehicle the PLAYER drives uses it up; AI traffic never does. */
   energy = 1;
   /** Fuel (m3) loaded at the mine, on its way to the main station (see FuelAreas.ts CARGO_CAP). */
@@ -1575,6 +1577,7 @@ export class Vehicle implements OrbitTarget {
     }
     this.impactGrace = 0.3;
     this.d.onCrash?.(this, dv, this.crashSpeed);
+    if (this.indestructible) return;
     const dvMin = this.spec.crashDv ?? CRASH_DV;
     if (dv <= dvMin) return; // a light bump: no damage at all
     this.hurt((dv - dvMin) * CRASH_DAMAGE * this.spec.fragile, false, 'crash');
@@ -1627,7 +1630,7 @@ export class Vehicle implements OrbitTarget {
 
   /** `cause` 'crash' can wreck a vehicle but never blow it up; 'weapon' (bullets, blasts) can. */
   private hurt(amount: number, byPlayer: boolean, cause: 'crash' | 'weapon' = 'weapon'): void {
-    if (this.state === 'wrecked' || amount <= 0) return;
+    if (this.state === 'wrecked' || amount <= 0 || this.indestructible) return;
     if (byPlayer) this.lastHitByPlayer = true;
     const floor = cause === 'crash' ? CRASH_HP_FLOOR : 0;
     this.hp = Math.max(Math.min(this.hp, floor), this.hp - amount);

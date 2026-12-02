@@ -106,9 +106,9 @@ export class SiteTraffic {
     for (const t of TYPES) for (let k = 0; k < t.w; k++) bag.push(t);
     const bazarBag = bag.filter((t) => t.spec.look.kind === 'rickshaw' || t.spec.look.kind === 'auto');
     this.paths.forEach((path, ri) => {
-      // about one vehicle per 220 m of road (bazar road: one per 110 m, slow), at least one
+      // light traffic (user: fewer vehicles): about one vehicle per 400 m of road (bazar road: one per 250 m, slow), at least one
       const bazar = kinds[ri] === 'bazar';
-      const n = Math.max(1, Math.round(path.len / (bazar ? 110 : 160)));
+      const n = Math.max(1, Math.round(path.len / (bazar ? 250 : 400)));
       for (let k = 0; k < n; k++) {
         const pickFrom = bazar ? bazarBag : bag;
         const t = pickFrom[Math.floor(rand() * pickFrom.length)];

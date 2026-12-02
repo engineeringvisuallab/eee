@@ -236,6 +236,7 @@ export class SiteEngine {
     this.jeep = new Vehicle({ physics, terrain: terrainApi, origin: this.origin, scene: this.scene, bus }, JEEP, new THREE.Vector3(jx, t.heightAt(jx, jz) + 1.2, jz), Math.atan2(gateOut.nx, gateOut.nz));
     this.orbit.yaw = Math.atan2(gateOut.nx, gateOut.nz);
     this.jeep.setEnabled(true);
+    this.jeep.indestructible = true; // on the site no vehicle is damaged or burnt (user)
 
     const mapRoads: SiteMapData['roads'] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? 6, major: (layout.roadKinds ?? {})[k] !== 'bazar' && !k.startsWith('intake:') }));
     for (const r of plan.roads) mapRoads.push({ pts: r.pts, width: r.width });

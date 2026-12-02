@@ -6,7 +6,7 @@
  ],
  "northDeg": 9.96,
  "pad": 6.5,
- "iprWater": 6.3,
+ "iprWater": 5.5,
  "iprBottom": -7.0,
  "iprSection": [
   [
@@ -634,7 +634,7 @@
  "ipr": {
   "water": {
    "id": "ipr",
-   "name": "Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +6.50 m",
+   "name": "Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +5.50 m",
    "kind": "ipr",
    "x": -505.4,
    "z": 320.9,

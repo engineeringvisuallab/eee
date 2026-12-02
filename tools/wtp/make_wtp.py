@@ -67,7 +67,7 @@ drains = [
     dict(name='Drain', width=0.6, pts=[loc((106.6, 22.5)), loc((106.6, 192.0))]),
     dict(name='Drain', width=0.6, pts=[loc((114.8, 22.5)), loc((114.8, 192.0))]),
 ]
-ipr = dict(water=rect('ipr', 'Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +6.50 m', 'ipr', 195.62, 107.38, 140.5, 150.5),
+ipr = dict(water=rect('ipr', 'Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +5.50 m', 'ipr', 195.62, 107.38, 140.5, 150.5),
            bank=rect('ipr-bank', 'IPR bank', 'bank', 195.62, 107.38, 160.5, 170.5))
 # IPR pumping station (KWSP2-AFIL-IPR-PUM-C-01..04, KWSP2-AWTP-IPR-M-01..03), placed from the IPR layout KWSP2-AWTP-IPR-S-01:
 # tower centre 11.5 m inside the west sheet-pile line and 22.25 m south of the north one, bridge to the west bank (src/site/SiteIprPump.ts)
@@ -82,7 +82,7 @@ model = dict(file='wtp_model.glb', x=mo[0], z=mo[1], y=6.8, yaw=round(YAW + math
              hide=['Polished_Concrete_New'],
              cut=[dict(mat='cc_color', min=[19.0, 6.8, -31.0], max=[47.0, 7.2, -2.0])])  # cover slab over floc / sed (user: remove)  # the deck over the basins (user: not needed)
 out = dict(source='KWSP2-AWTP-G-01 General layout plan, Afil Gate SWTP (scale 1:800)', anchorUtm=[E0, N0], northDeg=9.96, pad=PAD,
-           iprWater=6.3, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
+           iprWater=5.5, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
            trees=trees, model=model, roads=roads, drains=drains, ipr=ipr, iprPump=ipr_pump, yaw=round(YAW, 4))
 json.dump(out, open(OUT + '/wtp.json', 'w'), indent=1)
 print('yaw deg', math.degrees(YAW), 'boundary', boundary)
