@@ -5,6 +5,7 @@ import { WaterMaterial, type SkyUniforms } from '../water/WaterMaterial';
 import { applySiteHoles } from './SiteTerrainMaterial';
 import type { Pool, SiteTerrain } from './SiteTerrain';
 import { SiteIprPump, shapeIprPumpGround, type IprPumpAt } from './SiteIprPump';
+import { buildIprAnchors, buildIprBasin } from './SiteIprBasin';
 
 /** wtp.json, written by tools/wtp/make_wtp.py from the general layout drawing. All positions are game-local metres. */
 export interface WtpStructure {
@@ -72,6 +73,8 @@ export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
     plan.pools!.push(p);
   };
   add({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, level: plan.iprWater });
+  // inside the sheet pile the drawn ground is cut away: SiteIprBasin draws the exact berm / slope / bottom (section 1-1)
+  t.dig({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d }, plan.iprSection[0][1]);
   if (plan.iprPump) shapeIprPumpGround(t, plan.iprPump);
   const replaced = new Set(plan.model?.replaces ?? []);
   for (const s of plan.structures) {
@@ -105,6 +108,7 @@ export class SiteWtp {
     this.buildWall();
     const replaced = new Set(plan.model?.replaces ?? []);
     for (const s of plan.structures) if (!(model && replaced.has(s.id))) this.buildStructure(s);
+    if (plan.ipr) this.buildStructure(plan.ipr.water); // sheet pile, capping beam, railing, basin lining
     if (model && plan.model) this.placeModel(model, plan.model);
     if (plan.oht) this.buildOht();
     if (plan.iprPump) this.root.add(new SiteIprPump(plan.iprPump, physics, this).root);
@@ -533,10 +537,10 @@ export class SiteWtp {
         break;
       }
       case 'ipr': {
-        // steel sheet-pile wall on the 140 x 150 m line, from the berm (-0.5 m) up to an RCC capping beam 0.15 m over the ground,
-        // with the GI pipe railing on top (drawing KWSP2-AWTP-IPR-S-02)
-        const berm = this.plan.iprSection[0][1];
+        // steel sheet-pile wall on the 140 x 150 m line, 16 m long, its top 150 over the max WL (+6.50) with an RCC capping beam,
+        // the GI pipe railing on top (drawing KWSP2-AWTP-IPR-S-02 section 1-1, PDF p63)
         const top = pad + 0.15;
+        const pileFoot = top - 16;
         const T = 0.5;
         const ipr = new Kit();
         // the pumping station bridge crosses the west sheet pile: no capping beam / railing there, the pile stops under the bridge (+5.50)
@@ -546,10 +550,10 @@ export class SiteWtp {
         for (const [a, b] of west) walls.push([-s.w / 2, (a + b) / 2, T, b - a]);
         ipr.solidBlock(() => {
           for (const [cx, cz, w, d] of walls) {
-            ipr.box(cx, berm - pad, cz, w, pad - berm - 0.4, d, 0x5d6168); // sheet pile
+            ipr.box(cx, pileFoot - pad, cz, w, pad - 0.4 - pileFoot, d, 0x5d6168); // sheet pile
             ipr.box(cx, -0.4, cz, w, top - pad + 0.4, d * 1.6, CONCRETE); // capping beam
           }
-          if (gap) ipr.box(-s.w / 2, berm - pad, (gap[0] + gap[1]) / 2, T, 5.5 - berm, gap[1] - gap[0], 0x5d6168);
+          if (gap) ipr.box(-s.w / 2, pileFoot - pad, (gap[0] + gap[1]) / 2, T, 5.5 - pileFoot, gap[1] - gap[0], 0x5d6168);
         });
         {
           const rails: [number, number, number, number][] = [[0, -s.d / 2, s.w, 0], [0, s.d / 2, s.w, 0], [s.w / 2, 0, 0, s.d]];
@@ -568,6 +572,8 @@ export class SiteWtp {
           if (gap) for (const b of gap) ipr.furn(-s.w / 2, top - pad, b, 0.06, 1.0, 0.06, 0xb7bcc2, false);
         }
         this.place(ipr.finish(s.w, s.d, 2), s.x, s.z, s.yaw);
+        this.root.add(buildIprBasin(s, this.plan.iprSection, this.physics));
+        this.root.add(buildIprAnchors(s, top, gap));
         this.label(s.name, s.x, pad + 6, s.z);
         return;
       }

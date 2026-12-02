@@ -219,7 +219,16 @@ export class SiteWorld {
     const Z0 = t.z0 - E;
     const nx = Math.ceil((t.x1 - t.x0 + 2 * E) / S);
     const nz = Math.ceil((t.z1 - t.z0 + 2 * E) / S);
-    const wet = (x: number, z: number) => (t.inside(x, z) && t.riverAt(x, z) > 0.01) || t.farHeight(x, z) < t.water + 0.15;
+    // not inside the basins that have their own water (IPR, tanks): their bottoms are below the river level too
+    const pools = t.pools.map((p) => ({ p, c: Math.cos(p.yaw ?? 0), s: Math.sin(p.yaw ?? 0) }));
+    const inPool = (x: number, z: number) =>
+      pools.some(({ p, c, s }) => {
+        const dx = x - p.x;
+        const dz = z - p.z;
+        if (p.r !== undefined) return dx * dx + dz * dz <= (p.r + 2) * (p.r + 2);
+        return Math.abs(dx * c - dz * s) <= p.w / 2 + 2 && Math.abs(dx * s + dz * c) <= p.d / 2 + 2;
+      });
+    const wet = (x: number, z: number) => !inPool(x, z) && ((t.inside(x, z) && t.riverAt(x, z) > 0.01) || t.farHeight(x, z) < t.water + 0.15);
     const vid = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
     const pos: number[] = [];
     const depth: number[] = [];
