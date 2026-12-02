@@ -4,6 +4,7 @@ import { Kit, type BuiltBuilding } from '../buildings/models/BuildingKit';
 import { WaterMaterial, type SkyUniforms } from '../water/WaterMaterial';
 import { applySiteHoles } from './SiteTerrainMaterial';
 import type { Pool, SiteTerrain } from './SiteTerrain';
+import { SiteIprPump, shapeIprPumpGround, type IprPumpAt } from './SiteIprPump';
 
 /** wtp.json, written by tools/wtp/make_wtp.py from the general layout drawing. All positions are game-local metres. */
 export interface WtpStructure {
@@ -45,6 +46,8 @@ export interface WtpPlan {
   roads: { name: string; width: number; pts: [number, number][] }[];
   drains: { name: string; width: number; pts: [number, number][] }[];
   ipr?: { water: WtpStructure; bank: WtpStructure };
+  /** IPR pumping station (tower centre, yaw of the IPR), see SiteIprPump. */
+  iprPump?: IprPumpAt;
   /** The SketchUp model of the treatment block: its origin (slab top) at x, y, z, turned by yaw; `replaces` = structures it stands in for. */
   model?: { file: string; x: number; z: number; y: number; yaw: number; replaces: string[]; hide?: string[]; cut?: { mat: string; min: [number, number, number]; max: [number, number, number] }[] };
 }
@@ -69,6 +72,7 @@ export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
     plan.pools!.push(p);
   };
   add({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, level: plan.iprWater });
+  if (plan.iprPump) shapeIprPumpGround(t, plan.iprPump);
   const replaced = new Set(plan.model?.replaces ?? []);
   for (const s of plan.structures) {
     if (replaced.has(s.id)) continue;
@@ -103,6 +107,7 @@ export class SiteWtp {
     for (const s of plan.structures) if (!(model && replaced.has(s.id))) this.buildStructure(s);
     if (model && plan.model) this.placeModel(model, plan.model);
     if (plan.oht) this.buildOht();
+    if (plan.iprPump) this.root.add(new SiteIprPump(plan.iprPump, physics, this).root);
     for (const p of plan.pools ?? []) this.buildPoolWater(p);
   }
 
@@ -533,19 +538,33 @@ export class SiteWtp {
         const top = pad + 0.15;
         const T = 0.5;
         const ipr = new Kit();
+        // the pumping station bridge crosses the west sheet pile: no capping beam / railing there, the pile stops under the bridge (+5.50)
+        const gap = this.iprBridgeGap(s);
+        const west: [number, number][] = gap ? [[-s.d / 2, gap[0]], [gap[1], s.d / 2]] : [[-s.d / 2, s.d / 2]];
+        const walls: [number, number, number, number][] = [[0, -s.d / 2, s.w + T, T], [0, s.d / 2, s.w + T, T], [s.w / 2, 0, T, s.d]];
+        for (const [a, b] of west) walls.push([-s.w / 2, (a + b) / 2, T, b - a]);
         ipr.solidBlock(() => {
-          for (const [cx, cz, w, d] of [[0, -s.d / 2, s.w + T, T], [0, s.d / 2, s.w + T, T], [-s.w / 2, 0, T, s.d], [s.w / 2, 0, T, s.d]] as const) {
+          for (const [cx, cz, w, d] of walls) {
             ipr.box(cx, berm - pad, cz, w, pad - berm - 0.4, d, 0x5d6168); // sheet pile
             ipr.box(cx, -0.4, cz, w, top - pad + 0.4, d * 1.6, CONCRETE); // capping beam
           }
+          if (gap) ipr.box(-s.w / 2, berm - pad, (gap[0] + gap[1]) / 2, T, 5.5 - berm, gap[1] - gap[0], 0x5d6168);
         });
         {
-          for (const [cx, cz, w, d] of [[0, -s.d / 2, s.w, 0], [0, s.d / 2, s.w, 0], [-s.w / 2, 0, 0, s.d], [s.w / 2, 0, 0, s.d]] as const) {
+          const rails: [number, number, number, number][] = [[0, -s.d / 2, s.w, 0], [0, s.d / 2, s.w, 0], [s.w / 2, 0, 0, s.d]];
+          for (const [a, b] of west) rails.push([-s.w / 2, (a + b) / 2, 0, b - a]);
+          for (const [cx, cz, w, d] of rails) {
             ipr.furn(cx, top - pad + 0.95, cz, Math.max(w, 0.06), 0.06, Math.max(d, 0.06), 0xb7bcc2, false); // top rail
             ipr.furn(cx, top - pad + 0.5, cz, Math.max(w, 0.05), 0.05, Math.max(d, 0.05), 0xb7bcc2, false); // mid rail
           }
           for (let a = -s.w / 2; a <= s.w / 2; a += 3.2) for (const zz of [-s.d / 2, s.d / 2]) ipr.furn(a, top - pad, zz, 0.06, 1.0, 0.06, 0xb7bcc2, false);
-          for (let b = -s.d / 2; b <= s.d / 2; b += 3.2) for (const xx of [-s.w / 2, s.w / 2]) ipr.furn(xx, top - pad, b, 0.06, 1.0, 0.06, 0xb7bcc2, false);
+          for (let b = -s.d / 2; b <= s.d / 2; b += 3.2) {
+            for (const xx of [-s.w / 2, s.w / 2]) {
+              if (xx < 0 && gap && b > gap[0] - 0.1 && b < gap[1] + 0.1) continue;
+              ipr.furn(xx, top - pad, b, 0.06, 1.0, 0.06, 0xb7bcc2, false);
+            }
+          }
+          if (gap) for (const b of gap) ipr.furn(-s.w / 2, top - pad, b, 0.06, 1.0, 0.06, 0xb7bcc2, false);
         }
         this.place(ipr.finish(s.w, s.d, 2), s.x, s.z, s.yaw);
         this.label(s.name, s.x, pad + 6, s.z);
@@ -557,6 +576,14 @@ export class SiteWtp {
     const base = s.y0 ?? pad;
     this.place(k.finish(s.w, s.d, h), s.x, s.z, s.yaw, base);
     if (!s.name.startsWith('_')) this.label(s.name, s.x, base + labelY, s.z);
+  }
+
+  /** Along the west side of the IPR (model Z of the IPR), the stretch the pumping station bridge (6.4 m) crosses, or null. */
+  private iprBridgeGap(s: WtpStructure): [number, number] | null {
+    const p = this.plan.iprPump;
+    if (!p) return null;
+    const lz = (p.x - s.x) * Math.sin(s.yaw) + (p.z - s.z) * Math.cos(s.yaw);
+    return [lz - 3.3, lz + 3.3];
   }
 
   /** Overhead tank (400 m3): RCC shaft + ring of columns with bracing, the tank on top, ladder and railing. */

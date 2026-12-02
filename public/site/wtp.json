@@ -289,19 +289,6 @@
    "color": 15658672
   },
   {
-   "id": "ipr-pump",
-   "name": "IPR pump house",
-   "kind": "building",
-   "x": -566.82,
-   "z": 374.57,
-   "yaw": 1.3793,
-   "w": 15.0,
-   "d": 9.0,
-   "h": 6.0,
-   "floors": 1,
-   "color": 13215430
-  },
-  {
    "id": "inlet-box",
    "name": "IPR inlet box",
    "kind": "chamber",
@@ -665,6 +652,11 @@
    "w": 160.5,
    "d": 170.5
   }
+ },
+ "iprPump": {
+  "x": -568.46,
+  "z": 368.68,
+  "yaw": 1.3793
  },
  "yaw": 1.3793
 }

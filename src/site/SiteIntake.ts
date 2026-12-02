@@ -94,7 +94,7 @@ export function shapeIntakeGround(t: SiteTerrain, civil: IntakeCivil): Pool[] {
 }
 
 /** Collects boxes per colour (merged into one mesh each) and their colliders. */
-class Batch {
+export class Batch {
   private geos = new Map<number, THREE.BufferGeometry[]>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -120,6 +120,17 @@ class Batch {
         this.body,
       );
     }
+  }
+
+  /** Collider only (nothing drawn), e.g. the line of a railing. */
+  collider(f: THREE.Matrix4, cx: number, y0: number, cz: number, w: number, h: number, d: number): void {
+    this.m.multiplyMatrices(f, new THREE.Matrix4().makeTranslation(cx, y0 + h / 2, cz));
+    this.m.decompose(this.v, this.q, this.sc);
+    const R = this.physics.RAPIER;
+    this.physics.world.createCollider(
+      R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(this.v.x, this.v.y, this.v.z).setRotation({ x: this.q.x, y: this.q.y, z: this.q.z, w: this.q.w }),
+      this.body,
+    );
   }
 
   mesh(geo: THREE.BufferGeometry, color: number): void {

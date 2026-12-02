@@ -49,7 +49,6 @@ S.append(rect('valve-chamber', 'Gate valve chamber', 'chamber', 104.6, 186.1, 3.
 S.append(rect('chlorination', 'Portable chlorination room', 'building', 88.9, 186.5, 2.6, 2.8, h=2.8, floors=1, color=0xeeeeb0))
 S.append(rect('water-atm', 'Water ATM', 'building', 97.5, 190.0, 5.2, 5.2, h=3.2, floors=1, color=0xc9a6c6))
 S.append(rect('guard', 'Guard room', 'building', 117.3, 190.6, 3.5, 3.5, h=3.0, floors=1, color=0xeeeeb0))
-S.append(rect('ipr-pump', 'IPR pump house', 'building', 131.4, 57.1, 15.0, 9.0, h=6.0, floors=1, color=0xc9a6c6))
 S.append(rect('inlet-box', 'IPR inlet box', 'chamber', 195.0, 183.6, 5.2, 5.5, h=1.0))
 oht = loc((86.9, 188.2))
 
@@ -70,6 +69,10 @@ drains = [
 ]
 ipr = dict(water=rect('ipr', 'Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +6.50 m', 'ipr', 195.62, 107.38, 140.5, 150.5),
            bank=rect('ipr-bank', 'IPR bank', 'bank', 195.62, 107.38, 160.5, 170.5))
+# IPR pumping station (KWSP2-AFIL-IPR-PUM-C-01..04, KWSP2-AWTP-IPR-M-01..03), placed from the IPR layout KWSP2-AWTP-IPR-S-01:
+# tower centre 11.5 m inside the west sheet-pile line and 22.25 m south of the north one, bridge to the west bank (src/site/SiteIprPump.ts)
+pc = loc((195.62 - 140.5 / 2 + 11.5, 107.38 - 150.5 / 2 + 22.25))
+ipr_pump = dict(x=pc[0], z=pc[1], yaw=round(YAW, 4))
 # SketchUp model of the treatment block (wtp.skp -> COLLADA -> tools/wtp/convert: public/site/wtp_model.glb), metres, Y up.
 # Its +X runs from the filter end (drawing y 96.0) to the chemical-building end (y 44.0), its Z across the block (drawing x = z + 108.65).
 # The slab top is the model's y = 0 and sits at +6.80 m (user).
@@ -80,6 +83,6 @@ model = dict(file='wtp_model.glb', x=mo[0], z=mo[1], y=6.8, yaw=round(YAW + math
              cut=[dict(mat='cc_color', min=[19.0, 6.8, -31.0], max=[47.0, 7.2, -2.0])])  # cover slab over floc / sed (user: remove)  # the deck over the basins (user: not needed)
 out = dict(source='KWSP2-AWTP-G-01 General layout plan, Afil Gate SWTP (scale 1:800)', anchorUtm=[E0, N0], northDeg=9.96, pad=PAD,
            iprWater=6.3, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
-           trees=trees, model=model, roads=roads, drains=drains, ipr=ipr, yaw=round(YAW, 4))
+           trees=trees, model=model, roads=roads, drains=drains, ipr=ipr, iprPump=ipr_pump, yaw=round(YAW, 4))
 json.dump(out, open(OUT + '/wtp.json', 'w'), indent=1)
 print('yaw deg', math.degrees(YAW), 'boundary', boundary)
