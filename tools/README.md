@@ -16,3 +16,9 @@ Data scripts for public/site. Paths inside point to where the files were when th
 - `rv_mask.py`: the non-white part of the image (white blocks of 10 px cells) -> `/tmp/rv/play10.npy`.
 - `rv_river.py`: the Bhairab traced from the image by colour (opened with a 24 m disk, biggest piece, holes filled) -> `/tmp/rv/river4.npy`.
 - `build_world.py public/site`: the terrain grid over the whole river image on the same 2 m lattice as before (COP90 DEM, river carved as before), height.bin as Int16 centimetres, river.bin, the playable polygon (`play` in terrain.json), the HUD map from the river image. Inside the first site image its finer river trace is kept (the two agree within about 3 m). Needs the old terrain.json / river.bin / site.json copied to /tmp/rv/*_old.* first. The local frame is unchanged, so wtp.json and intake.json still fit.
+
+## The three roads of the user's map (N709, N7, Afil Jute Mill road)
+
+- `mapgeo.py`: the Google map screenshot fitted to the first site image by six landmarks (about 3 m residual).
+- `map_roads.py /tmp/rv/roads.json`: centre lines of the three marked roads from the map colours (N7 and N709 10 m wide, the mill road 5 m, dirt).
+- `place_roadside.py public/site`: rewrites site.json: the three roads, shops / houses along them (bazar on the mill road, the bus stand on N7), roadside trees, electric pole runs, banners, speed breakers, and the stretches levelled for the shops. Needs the site.json from before the roads in /tmp/rv/site_old.json.

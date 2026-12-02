@@ -21,6 +21,8 @@ import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
 import { SiteHud, type SiteMapData } from './SiteHud';
+import { SiteStaff, SiteTraffic, type LifeRoad } from './SiteLife';
+import { SiteRoads, offsetLine } from './SiteRoads';
 import { setSiteHoles, setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance, type Pool } from './SiteTerrain';
@@ -58,6 +60,10 @@ export class SiteEngine {
   private origin: FloatingOrigin;
   private wtp: SiteWtp;
   private intake?: SiteWtp;
+  private traffic: SiteTraffic;
+  private staff: SiteStaff;
+  private lifeP = new THREE.Vector3();
+  private lifeJ = new THREE.Vector3();
 
   static async create(container: HTMLElement, progress: (f: number, msg: string) => void): Promise<SiteEngine> {
     const base = import.meta.env.BASE_URL + 'site/';
@@ -83,9 +89,12 @@ export class SiteEngine {
       k = k * k * (3 - 2 * k);
       return ROAD_LEVEL + (intake.pad - ROAD_LEVEL) * k;
     };
-    const ROAD_WIDTH: Record<string, number> = { highway: 7.5, leftroad: 4.5, millroad: 4.5, southroad: 4.5 };
-    const embank = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: ROAD_WIDTH[k] ?? 4 }));
-    for (const r of intake.roads) if (polyDistance(intake.boundary, (r.pts[0][0] + r.pts[r.pts.length - 1][0]) / 2, (r.pts[0][1] + r.pts[r.pts.length - 1][1]) / 2) > 0) embank.push({ pts: r.pts, width: r.width });
+    const embank = Object.entries(layout.roads).map(([k, pts]) => ({
+      pts,
+      width: layout.roadWidths?.[k] ?? 4.5,
+      flats: (layout.roadFlats ?? []).filter((f) => f[0] === k).map((f) => [f[1], f[2], f[3]] as [number, number, number]),
+    }));
+    for (const r of intake.roads) if (polyDistance(intake.boundary, (r.pts[0][0] + r.pts[r.pts.length - 1][0]) / 2, (r.pts[0][1] + r.pts[r.pts.length - 1][1]) / 2) > 0) embank.push({ pts: r.pts, width: r.width, flats: [] });
     terrain.shapeRoads(embank, roadLevel);
     shapeWtpGround(terrain, plan);
     shapeWtpGround(terrain, intake);
@@ -97,7 +106,7 @@ export class SiteEngine {
     layout.houses = layout.houses.filter((h) => polyDistance(intake.boundary, h.x, h.z) > 4);
     layout.trees = layout.trees.filter((tr) => polyDistance(intake.boundary, tr.x, tr.z) > 2);
     // site roads that run outside a boundary (e.g. the existing BC road by the intake) are painted on the terrain
-    layout.roadWidths = {};
+    layout.roadWidths = { ...(layout.roadWidths ?? {}) };
     for (const r of intake.roads) {
       const [ax, az] = r.pts[0];
       const [bx, bz] = r.pts[r.pts.length - 1];
@@ -155,6 +164,31 @@ export class SiteEngine {
     root.add(this.world.root);
     this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms, model);
     root.add(this.wtp.root);
+    // AI traffic on the site roads, staff walking in the plant (what they do there comes later)
+    // the three roads of the map: surfaces, poles and wires, banners, speed breakers
+    const roads = new SiteRoads(layout, terrain, physics);
+    root.add(roads.root);
+    const kinds = layout.roadKinds ?? {};
+    const lifeRoads: LifeRoad[] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? 4.5, kind: kinds[k] }));
+    this.traffic = new SiteTraffic(lifeRoads, terrain, physics);
+    root.add(this.traffic.root);
+    const inside = (poly: [number, number][], pts: [number, number][]) => pts.some(([x, z]) => polyDistance(poly, x, z) < 1);
+    this.staff = new SiteStaff(
+      [
+        { name: 'WTP', paths: plan.roads.filter((r) => inside(plan.boundary, r.pts)).map((r) => r.pts), staff: 6 },
+        ...(intake ? [{ name: 'Intake', paths: intake.roads.filter((r) => inside(intake.boundary, r.pts)).map((r) => r.pts), staff: 3 }] : []),
+        // people walking along the bazar (Jute Mill road) and by the bus stand on N7, on the road edges
+        ...Object.entries(layout.roads)
+          .filter(([k]) => kinds[k] === 'bazar' || kinds[k] === 'n7')
+          .map(([k, pts]) => {
+            const w = layout.roadWidths?.[k] ?? 5;
+            const own = kinds[k] === 'bazar' ? pts : busStandStretch(pts, layout);
+            return { name: k, paths: [offsetLine(own, w / 2 + 0.6), offsetLine(own, -w / 2 - 0.6)], staff: kinds[k] === 'bazar' ? 22 : 10, plain: true };
+          }),
+      ],
+      terrain,
+    );
+    root.add(this.staff.root);
     if (intake) {
       this.intake = new SiteWtp(terrain, intake, physics, this.env.skyUniforms);
       root.add(this.intake.root);
@@ -200,7 +234,7 @@ export class SiteEngine {
     this.orbit.yaw = Math.atan2(gateOut.nx, gateOut.nz);
     this.jeep.setEnabled(true);
 
-    const mapRoads: SiteMapData['roads'] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? (k === 'highway' ? 10 : 6), major: k === 'highway' }));
+    const mapRoads: SiteMapData['roads'] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? 6, major: (layout.roadKinds ?? {})[k] !== 'bazar' && !k.startsWith('intake:') }));
     for (const r of plan.roads) mapRoads.push({ pts: r.pts, width: r.width });
     if (intake) for (const r of intake.roads) mapRoads.push({ pts: r.pts, width: r.width });
     const sites: SiteMapData['sites'] = [{ name: 'WTP', poly: plan.boundary }];
@@ -244,6 +278,7 @@ export class SiteEngine {
       this.drive.handbrake = k('Space');
     }
     this.jeep.fixedUpdate(dt, this.driving ? this.drive : null);
+    this.traffic.update(dt, [this.player.getWorldPosition(this.lifeP), this.jeep.getWorldPosition(this.lifeJ)], this.origin.origin.x, this.origin.origin.z);
     this.physics.step();
     this.player.afterStep();
     this.jeep.afterStep();
@@ -279,6 +314,7 @@ export class SiteEngine {
     if (inp.wasPressed('Backslash')) this.env.setTimeMode(this.env.timeMode === 'day' ? 'cycle' : 'day');
 
     this.player.update(dt, alpha);
+    this.staff.update(dt);
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
     this.orbit.allowUnderwater = this.player.active && !this.player.inVehicle && this.player.swimming;
@@ -423,4 +459,12 @@ function nearestOnRoad(poly: [number, number][], x: number, z: number): { x: num
     }
   }
   return best;
+}
+
+/** The part of N7 within ~250 m of the bus stand (where the mill road leaves it): the busy stretch with shops. */
+function busStandStretch(pts: [number, number][], layout: SiteLayout): [number, number][] {
+  const mill = Object.entries(layout.roads).find(([k]) => (layout.roadKinds ?? {})[k] === 'bazar');
+  if (!mill) return pts;
+  const [mx, mz] = mill[1][0];
+  return pts.filter(([x, z]) => Math.hypot(x - mx, z - mz) < 250);
 }

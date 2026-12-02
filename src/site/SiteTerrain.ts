@@ -239,16 +239,22 @@ export class SiteTerrain {
    * Raise (or cut) the ground along roads to the road level: the strip plus 1 m shoulders at `levelAt(x, z)`,
    * side slopes 1:2 down (embankment) or up (cut) to the natural ground.
    */
-  shapeRoads(roads: { pts: [number, number][]; width: number }[], levelAt: (x: number, z: number) => number): void {
+  shapeRoads(roads: { pts: [number, number][]; width: number; flats?: [number, number, number][] }[], levelAt: (x: number, z: number) => number): void {
     const m = this.meta;
     const H = this.heights;
     const SLOPE = 2;
     for (const r of roads) {
-      const hw = r.width / 2 + 1;
+      const hw0 = r.width / 2 + 1;
+      const flats = r.flats ?? [];
+      const wide = Math.max(hw0, ...flats.map((f) => f[2]));
+      let cum = 0;
       for (let k = 1; k < r.pts.length; k++) {
         const [ax, az] = r.pts[k - 1];
         const [bx, bz] = r.pts[k];
-        const R = hw + 12;
+        const segLen = Math.hypot(bx - ax, bz - az);
+        const s0 = cum;
+        cum += segLen;
+        const R = wide + 12;
         const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - m.x0) / m.step));
         const i1 = Math.min(m.nx - 1, Math.ceil((Math.max(ax, bx) + R - m.x0) / m.step));
         const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - m.z0) / m.step));
@@ -265,6 +271,10 @@ export class SiteTerrain {
             const pz = az + t * vz;
             const d = Math.hypot(x - px, z - pz);
             if (d > R) continue;
+            // the roadside strip in front of shops is levelled to the road too
+            const sAlong = s0 + t * segLen;
+            let hw = hw0;
+            for (const f of flats) if (sAlong >= f[0] - 3 && sAlong <= f[1] + 3) hw = Math.max(hw, f[2]);
             const idx = j * m.nx + i;
             if (this.river[idx] > 127) continue; // the river bed stays
             const lv = levelAt(px, pz);

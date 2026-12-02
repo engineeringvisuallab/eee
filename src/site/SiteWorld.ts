@@ -7,6 +7,8 @@ import { TreeAssets } from '../vegetation/TreeAssets';
 import { TREE_TRUNK } from '../vegetation/TreeTypes';
 import { buildTinHouse } from '../buildings/models/rural';
 import { buildBrickHouse } from '../buildings/models/urban';
+import { buildShopRow } from '../buildings/models/commercial';
+import { buildTinShop, buildTinShopRow } from './SiteShops';
 import type { BuiltBuilding } from '../buildings/models/BuildingKit';
 import { APRON, RIVER_FLOW, SURROUND, polyDistance, type SiteTerrain } from './SiteTerrain';
 
@@ -16,11 +18,21 @@ const RIVER_LEVEL = 1.0;
 
 export interface SiteLayout {
   tiles: { file: string; u0: number; u1: number; v0: number; v1: number }[];
-  houses: { x: number; z: number; yaw: number; v: 'tin' | 'semi' | 'brick2' | 'brick3'; seed: number }[];
+  houses: { x: number; z: number; yaw: number; v: 'tin' | 'semi' | 'brick2' | 'brick3' | 'tinshop' | 'tinrow' | 'shoprow'; seed: number }[];
   trees: { x: number; z: number; k: number; s: number; r: number }[];
   roads: Record<string, [number, number][]>;
-  /** Widths (m) of extra roads painted on the terrain (by key in `roads`). */
+  /** Widths (m) of the roads (by key in `roads`). */
   roadWidths?: Record<string, number>;
+  /** Road look: 'n7' / 'n709' = paved highway with markings, 'bazar' = dirt bazar road (tools/place_roadside.py). */
+  roadKinds?: Record<string, string>;
+  /** Stretches where the roadside (shops) is levelled to the road too: [road, s0, s1, half width from the centre line]. */
+  roadFlats?: [string, number, number, number][];
+  /** Electric pole runs (each a list of pole positions, wires between them). */
+  poles?: [number, number][][];
+  /** Banners on bamboo frames by the road. */
+  signs?: { x: number; z: number; yaw: number; seed: number }[];
+  /** Speed breakers across a road. */
+  bumps?: { x: number; z: number; yaw: number; w: number }[];
 }
 
 /** Everything drawn in the site: satellite-draped DEM terrain, the Bhairab water, roadside trees and houses (+ their colliders). */
@@ -330,12 +342,15 @@ export class SiteWorld {
       semi: (s) => buildTinHouse({ walls: 'semi' }, s),
       brick2: (s) => buildBrickHouse(2, s),
       brick3: (s) => buildBrickHouse(3, s),
+      tinshop: (s) => buildTinShop(s),
+      tinrow: (s) => buildTinShopRow(s),
+      shoprow: (s) => buildShopRow(s),
     };
     // a few looks per type (seed), every house of one look is one instanced draw per material
     const LOOKS = 3;
     const groups = new Map<string, SiteLayout['houses']>();
     for (const h of this.layout.houses) {
-      const key = `${h.v}:${h.seed % LOOKS}`;
+      const key = `${h.v}:${h.seed % (h.v.includes('shop') || h.v === 'tinrow' ? 7 : LOOKS)}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(h);
     }
