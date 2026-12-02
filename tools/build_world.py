@@ -61,6 +61,13 @@ K = 8
 for k in range(K):
     river[k, :] |= river[K, :]; river[-1 - k, :] |= river[-1 - K, :]
     river[:, k] |= river[:, K]; river[:, -1 - k] |= river[:, -1 - K]
+# smooth banks: drop small bumps / notches (< ~20 m), then round the line off (Gaussian ~10 m)
+def disk(r):
+    y, x = np.ogrid[-r:r + 1, -r:r + 1]; return x * x + y * y <= r * r
+Q = 12
+rp = np.pad(river, Q, mode='edge')
+rp = nd.binary_closing(nd.binary_opening(rp, disk(5)), disk(5))
+river = nd.gaussian_filter(rp.astype(np.float32), 5.0)[Q:-Q, Q:-Q] > 0.5
 
 WATER, MAXD, BANK = 1.0, 8.0, 1.2
 land = nd.gaussian_filter(h, 2)
@@ -69,9 +76,13 @@ P = 80
 rp = np.pad(river, P, mode='edge')
 din = nd.distance_transform_edt(rp)[P:-P, P:-P] * STEP
 dout = nd.distance_transform_edt(~rp)[P:-P, P:-P] * STEP
-bed = WATER - np.minimum(MAXD, 0.6 + din / 4.5)
-t = np.clip(dout / 15.0, 0, 1); t = t * t * (3 - 2 * t)
-height = np.where(river, bed, (WATER + 0.3) * (1 - t) + land * t)
+# signed distance to the bank (m, < 0 in the river), smoothed so the water line is a smooth curve, not the 2 m grid steps
+sd = nd.gaussian_filter(np.where(river, -din + STEP / 2, dout - STEP / 2), 1.5)
+inn = np.maximum(-sd, 0); out = np.maximum(sd, 0)
+bed = WATER - np.minimum(MAXD, 0.6 * np.minimum(1, inn / 2) + inn / 4.5)
+t = np.clip(out / 15.0, 0, 1); t = t * t * (3 - 2 * t)
+bank = WATER + 0.4 * np.minimum(1, out / 2)
+height = np.where(sd < 0, bed, bank * (1 - t) + land * t)
 print('height min %.2f max %.2f' % (height.min(), height.max()))
 hcm = np.round(height * 100).astype(np.int16)
 hcm.tofile(OUT + '/height.bin')
