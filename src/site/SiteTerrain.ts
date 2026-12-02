@@ -13,6 +13,10 @@ export interface SiteMeta {
   water: number;
   maxDepth: number;
   georef: { scale: number; rotRad: number; P1: [number, number]; G1: [number, number]; imgW: number; imgH: number; epsg: number };
+  /** height.bin layout: 'int16cm' = Int16 centimetres, otherwise Float32 metres. */
+  heightFormat?: string;
+  /** Playable area: the non-white part of the river image (local x, z polygon). */
+  play?: [number, number][];
 }
 
 /** Flat land height (m) far outside the image, and how far out (m) the DEM edge fades into it. */
@@ -39,7 +43,13 @@ export async function loadSiteData(base: string): Promise<SiteData> {
     fetch(base + 'height.bin').then((x) => x.arrayBuffer()),
     fetch(base + 'river.bin').then((x) => x.arrayBuffer()),
   ]);
-  return { meta, heights: new Float32Array(h), river: new Uint8Array(r) };
+  let heights: Float32Array;
+  if (meta.heightFormat === 'int16cm') {
+    const cm = new Int16Array(h);
+    heights = new Float32Array(cm.length);
+    for (let i = 0; i < cm.length; i++) heights[i] = cm[i] / 100;
+  } else heights = new Float32Array(h);
+  return { meta, heights, river: new Uint8Array(r) };
 }
 
 /**
@@ -68,10 +78,10 @@ export class SiteTerrain {
     this.collHeights = d.heights;
     this.river = d.river;
     this.water = d.meta.water;
-    this.x0 = -d.meta.sizeX / 2;
-    this.x1 = d.meta.sizeX / 2;
-    this.z0 = -d.meta.sizeZ / 2;
-    this.z1 = d.meta.sizeZ / 2;
+    this.x0 = d.meta.x0;
+    this.x1 = d.meta.x0 + (d.meta.nx - 1) * d.meta.step;
+    this.z0 = d.meta.z0;
+    this.z1 = d.meta.z0 + (d.meta.nz - 1) * d.meta.step;
   }
 
   /**

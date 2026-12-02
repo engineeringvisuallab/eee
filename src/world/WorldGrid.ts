@@ -56,6 +56,29 @@ export function isChunkInRange(cx: number, cz: number): boolean {
 /** AFILGATE SITE: when set, the playable area is this one rectangle [x0, x1, z0, z1] (local metres of the site). */
 let SITE_RECT: [number, number, number, number] | null = null;
 export function setSiteRect(r: [number, number, number, number] | null): void { SITE_RECT = r; }
+/** AFILGATE SITE: when set, the playable area is this polygon (local metres of the site), inside SITE_RECT. */
+let SITE_POLY: [number, number][] | null = null;
+export function setSitePlayable(poly: [number, number][] | null): void { SITE_POLY = poly && poly.length >= 3 ? poly : null; }
+
+/** Nearest point on the site polygon's edge and whether (x, z) is inside it. */
+function sitePolyNearest(poly: [number, number][], x: number, z: number, out: { x: number; z: number }): { d: number; inside: boolean } {
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[j];
+    const [bx, bz] = poly[i];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+    const vx = bx - ax;
+    const vz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
+    const px = ax + t * vx;
+    const pz = az + t * vz;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) { best = d; out.x = px; out.z = pz; }
+  }
+  return { d: best, inside };
+}
+const polyTmp = { x: 0, z: 0 };
 
 function playRects(margin: number): [number, number, number, number][] {
   if (SITE_RECT) return [[SITE_RECT[0] + margin, SITE_RECT[1] - margin, SITE_RECT[2] + margin, SITE_RECT[3] - margin]];
@@ -69,6 +92,10 @@ function playRects(margin: number): [number, number, number, number][] {
 
 /** True if (x, z) is inside the playable area (shrunk by `margin` m). */
 export function insidePlayable(x: number, z: number, margin = 0): boolean {
+  if (SITE_POLY) {
+    const r = sitePolyNearest(SITE_POLY, x, z, polyTmp);
+    return r.inside && r.d >= margin;
+  }
   for (const [x0, x1, z0, z1] of playRects(margin)) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return true;
   return false;
 }
@@ -78,6 +105,19 @@ export function playableOvershoot(x: number, z: number, margin = 0, out: { x: nu
   let best = Infinity;
   out.x = 0;
   out.z = 0;
+  if (SITE_POLY) {
+    // the vector from the nearest point `margin` m inside the polygon edge to the point
+    const r = sitePolyNearest(SITE_POLY, x, z, polyTmp);
+    if (r.inside && r.d >= margin) return out;
+    const ex = x - polyTmp.x;
+    const ez = z - polyTmp.z;
+    const L = Math.hypot(ex, ez) || 1;
+    const sgn = r.inside ? -1 : 1; // unit vector pointing out of the polygon
+    const over = r.inside ? margin - r.d : margin + r.d;
+    out.x = ((sgn * ex) / L) * over;
+    out.z = ((sgn * ez) / L) * over;
+    return out;
+  }
   for (const [x0, x1, z0, z1] of playRects(margin)) {
     const ox = x < x0 ? x - x0 : x > x1 ? x - x1 : 0;
     const oz = z < z0 ? z - z0 : z > z1 ? z - z1 : 0;

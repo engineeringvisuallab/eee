@@ -625,10 +625,12 @@ export class SiteWtp {
     this.root.add(m);
   }
 
-  update(time: number, camera: THREE.Camera): void {
-    this.water.update(time, 0, 0);
+  private lp = new THREE.Vector3();
+  /** `ox`, `oz` = floating origin (absolute = scene + origin). */
+  update(time: number, camera: THREE.Camera, ox = 0, oz = 0): void {
+    this.water.update(time, ox, oz);
     // name boards only near the camera
-    for (const l of this.labels) l.visible = l.position.distanceTo(camera.position) < 160;
+    for (const l of this.labels) l.visible = l.getWorldPosition(this.lp).distanceTo(camera.position) < 160;
   }
 }
 

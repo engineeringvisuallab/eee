@@ -8,7 +8,7 @@ import { TREE_TRUNK } from '../vegetation/TreeTypes';
 import { buildTinHouse } from '../buildings/models/rural';
 import { buildBrickHouse } from '../buildings/models/urban';
 import type { BuiltBuilding } from '../buildings/models/BuildingKit';
-import { APRON, RIVER_FLOW, SURROUND, type SiteTerrain } from './SiteTerrain';
+import { APRON, RIVER_FLOW, SURROUND, polyDistance, type SiteTerrain } from './SiteTerrain';
 
 /** Brightness of the satellite drape under the game's sun + sky light. */
 /** Bhairab water level (m), see tools/build_terrain.py. */
@@ -51,51 +51,89 @@ export class SiteWorld {
   }
 
   // ------------------------------------------------------------------ terrain
+  /**
+   * The ground in 256 m tiles: 2 m triangles over the first site image (WTP, intake, roads), 4 m over the rest of the playable
+   * river image and 8 m outside it. Every tile has a 2 m skirt so the joins between the sizes leave no gaps.
+   */
   private buildTerrain(): void {
     const t = this.terrain;
     const mat = siteTerrainMaterial(RIVER_LEVEL);
-    const STEP = 2;
-    for (const tile of this.layout.tiles) {
-      const xa = t.x0 + tile.u0 * (t.x1 - t.x0);
-      const xb = t.x0 + tile.u1 * (t.x1 - t.x0);
-      const za = t.z0 + tile.v0 * (t.z1 - t.z0);
-      const zb = t.z0 + tile.v1 * (t.z1 - t.z0);
-      const nx = Math.max(2, Math.ceil((xb - xa) / STEP));
-      const nz = Math.max(2, Math.ceil((zb - za) / STEP));
-      const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
-      let p = 0;
-      for (let j = 0; j <= nz; j++) {
-        const z = za + ((zb - za) * j) / nz;
-        for (let i = 0; i <= nx; i++) {
-          const x = xa + ((xb - xa) * i) / nx;
-          pos[p++] = x;
-          pos[p++] = t.surfaceAt(x, z);
-          pos[p++] = z;
+    const TILE = 256;
+    const g0 = t.meta.georef;
+    const fineHalfX = (g0.imgW * g0.scale) / 2 + 20;
+    const fineHalfZ = (g0.imgH * g0.scale) / 2 + 20;
+    const play = t.meta.play;
+    for (let za = t.z0; za < t.z1 - 0.01; za += TILE) {
+      for (let xa = t.x0; xa < t.x1 - 0.01; xa += TILE) {
+        const xb = Math.min(t.x1, xa + TILE);
+        const zb = Math.min(t.z1, za + TILE);
+        const fine = xb > -fineHalfX && xa < fineHalfX && zb > -fineHalfZ && za < fineHalfZ;
+        let step = fine ? 2 : 4;
+        if (!fine && play) {
+          const cx = (xa + xb) / 2;
+          const cz = (za + zb) / 2;
+          if (polyDistance(play, cx, cz) > TILE * 0.75) step = 8;
         }
+        this.root.add(this.terrainTile(xa, xb, za, zb, step, mat));
       }
-      const idx = new Uint32Array(nx * nz * 6);
-      let k = 0;
-      for (let j = 0; j < nz; j++) {
-        for (let i = 0; i < nx; i++) {
-          const a = j * (nx + 1) + i;
-          const b = a + 1;
-          const c = a + nx + 1;
-          const d = c + 1;
-          idx[k++] = a; idx[k++] = c; idx[k++] = b;
-          idx[k++] = b; idx[k++] = c; idx[k++] = d;
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('aRoad', new THREE.BufferAttribute(roadAttribute(pos, this.layout.roads, this.layout.roadWidths), 2));
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-      g.computeVertexNormals();
-      g.computeBoundingSphere();
-      const mesh = new THREE.Mesh(g, mat);
-      mesh.receiveShadow = true;
-      mesh.name = 'terrain-' + tile.file;
-      this.root.add(mesh);
     }
+  }
+
+  private terrainTile(xa: number, xb: number, za: number, zb: number, step: number, mat: THREE.Material): THREE.Mesh {
+    const t = this.terrain;
+    const nx = Math.max(1, Math.round((xb - xa) / step));
+    const nz = Math.max(1, Math.round((zb - za) / step));
+    const ring = 2 * (nx + nz);
+    const pos = new Float32Array(((nx + 1) * (nz + 1) + ring) * 3);
+    let p = 0;
+    for (let j = 0; j <= nz; j++) {
+      const z = za + ((zb - za) * j) / nz;
+      for (let i = 0; i <= nx; i++) {
+        const x = xa + ((xb - xa) * i) / nx;
+        pos[p++] = x;
+        pos[p++] = t.surfaceAt(x, z);
+        pos[p++] = z;
+      }
+    }
+    const idx: number[] = [];
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = j * (nx + 1) + i;
+        const b = a + 1;
+        const c = a + nx + 1;
+        const d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    // skirt: the edge loop copied 2 m down, joined to the edge
+    const edge: number[] = [];
+    for (let i = 0; i < nx; i++) edge.push(i);
+    for (let j = 0; j < nz; j++) edge.push(j * (nx + 1) + nx);
+    for (let i = nx; i > 0; i--) edge.push(nz * (nx + 1) + i);
+    for (let j = nz; j > 0; j--) edge.push(j * (nx + 1));
+    const base = (nx + 1) * (nz + 1);
+    edge.forEach((v, k) => {
+      pos[p++] = pos[v * 3];
+      pos[p++] = pos[v * 3 + 1] - 2;
+      pos[p++] = pos[v * 3 + 2];
+      const v2 = edge[(k + 1) % edge.length];
+      const s1 = base + k;
+      const s2 = base + ((k + 1) % edge.length);
+      idx.push(v, s1, v2, v2, s1, s2, v, v2, s1, v2, s2, s1);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aRoad', new THREE.BufferAttribute(roadAttribute(pos, this.layout.roads, this.layout.roadWidths), 2));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+    g.computeVertexNormals();
+    // the skirt takes the normal of the edge above it (no dark seams)
+    const n = g.attributes.normal as THREE.BufferAttribute;
+    edge.forEach((v, k) => n.setXYZ(base + k, n.getX(v), n.getY(v), n.getZ(v)));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true;
+    mesh.name = 'terrain-tile';
+    return mesh;
   }
 
   /** Land round the image (the camera stays inside, but you can see out): the DEM edge fades into flat land, the river runs on a little. */
@@ -351,8 +389,9 @@ export class SiteWorld {
     }
   }
 
-  update(time: number): void {
-    this.water.update(time, 0, 0);
+  /** `ox`, `oz` = floating origin (absolute = scene + origin). */
+  update(time: number, ox = 0, oz = 0): void {
+    this.water.update(time, ox, oz);
     this.trees.update(time);
   }
 }

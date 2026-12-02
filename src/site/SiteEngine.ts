@@ -16,7 +16,7 @@ import { Vehicle, type DriveInput } from '../vehicles/Vehicle';
 import { JEEP } from '../vehicles/VehicleSpec';
 import { Environment } from '../environment/Environment';
 import { FloatingOrigin } from '../world/FloatingOrigin';
-import { setSiteRect } from '../world/WorldGrid';
+import { setSitePlayable, setSiteRect, playableOvershoot } from '../world/WorldGrid';
 import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
@@ -121,6 +121,7 @@ export class SiteEngine {
     this.bus = bus;
     const t = terrain;
     setSiteRect([t.x0, t.x1, t.z0, t.z1]);
+    setSitePlayable(t.meta.play ?? null);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -269,14 +270,15 @@ export class SiteEngine {
     if (this.cams.isFreeFly) this.clampFreeCamera();
 
     this.env.update(this.camera, dt);
-    this.world.update(this.time.elapsed);
-    this.wtp.update(this.time.elapsed, this.camera);
-    this.intake?.update(this.time.elapsed, this.camera);
     this.origin.update(this.camera);
+    const { x: ox, z: oz } = this.origin.origin;
+    this.world.update(this.time.elapsed, ox, oz);
+    this.wtp.update(this.time.elapsed, this.camera, ox, oz);
+    this.intake?.update(this.time.elapsed, this.camera, ox, oz);
     setSiteTerrainOrigin(this.origin.origin.x, this.origin.origin.z);
 
     // HUD: where am I (real coordinates)
-    const focus = this.cams.isFreeFly ? this.camera.position : this.driving ? this.jeep.getWorldPosition(this.tmp) : this.player.getWorldPosition(this.tmp);
+    const focus = this.cams.isFreeFly ? this.origin.toWorld(this.camera.position, this.tmp) : this.driving ? this.jeep.getWorldPosition(this.tmp) : this.player.getWorldPosition(this.tmp);
     const mode = this.cams.isFreeFly ? 'Free camera' : this.driving ? (this.cams.isDriverView ? 'Jeep · driver eye' : 'Jeep') : this.fpActive ? 'Eye view (walking)' : this.player.swimming ? 'Swimming' : 'Player view';
     const tel = this.driving ? this.jeep.telemetry() : null;
     const yaw = this.cams.isFreeFly ? this.cams.freeFly.yaw : this.orbit.yaw;
@@ -287,15 +289,20 @@ export class SiteEngine {
     inp.endFrame();
   };
   private jeepPos = new THREE.Vector3();
+  private overshoot = { x: 0, z: 0 };
   private tmp2 = new THREE.Vector3();
 
   /** The free camera stays above the ground and inside the satellite image. */
   private clampFreeCamera(): void {
     const p = this.camera.position;
     const t = this.terrain;
-    p.x = Math.max(t.x0, Math.min(t.x1, p.x));
-    p.z = Math.max(t.z0, Math.min(t.z1, p.z));
-    const g = Math.max(t.heightAt(p.x, p.z), t.water);
+    // world = local + floating origin; stay inside the playable area (the river image)
+    const ox = this.origin.origin.x;
+    const oz = this.origin.origin.z;
+    const bo = playableOvershoot(p.x + ox, p.z + oz, 0, this.overshoot);
+    p.x -= bo.x;
+    p.z -= bo.z;
+    const g = Math.max(t.heightAt(p.x + ox, p.z + oz), t.water);
     p.y = Math.max(g + 1.2, Math.min(800, p.y));
   }
 
