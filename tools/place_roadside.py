@@ -45,11 +45,36 @@ class Line:
         (ax, az), (bx, bz) = s.pts[i - 1], s.pts[i]; L = s.cum[i] - s.cum[i - 1] or 1; t = (d - s.cum[i - 1]) / L
         tx, tz = (bx - ax) / L, (bz - az) / L
         return ax + (bx - ax) * t, az + (bz - az) * t, tx, tz
+# --- joints: the side roads start ON the N7 centre line; the WTP gate and the intake gate get a link road to the nearest road
+def nearest_on(pts, px, pz):
+    best = (1e9, None)
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        dx, dz = bx - ax, bz - az; L2 = dx * dx + dz * dz
+        t = max(0, min(1, ((px - ax) * dx + (pz - az) * dz) / L2)) if L2 else 0
+        q = (ax + t * dx, az + t * dz); d = math.hypot(px - q[0], pz - q[1])
+        if d < best[0]: best = (d, q)
+    return best[1]
+_R = {r['name']: r for r in roads}
+for name in ('N709', 'jutemill'):
+    p0 = _R[name]['pts'][0]
+    q = nearest_on(_R['N7']['pts'], *p0)
+    _R[name]['pts'].insert(0, [round(q[0], 2), round(q[1], 2)])
+def gate_link(name, gate, target, width):
+    gx, gz = gate['x']
+    q = nearest_on(_R[target]['pts'], gx, gz)
+    # start a little inside the gate so the link meets the plant's own road
+    ax, az = gate['a']; bx, bz = gate['b']; L = math.hypot(bx - ax, bz - az) or 1
+    nx, nz = -(bz - az) / L, (bx - ax) / L
+    if (q[0] - gx) * nx + (q[1] - gz) * nz < 0: nx, nz = -nx, -nz
+    roads.append(dict(name=name, kind='link', width=width, pts=[[round(gx - nx * 2, 2), round(gz - nz * 2, 2)], [round(q[0], 2), round(q[1], 2)]]))
+gate_link('wtp-link', wtp['gate'], 'N709', 7.3)
+gate_link('intake-link', intake['gate'], 'jutemill', 4.0)
 R = {r['name']: r for r in roads}
 L = {r['name']: Line(r['pts']) for r in roads}
+MAIN = [r for r in roads if r['kind'] != 'link']
 # junctions on N7 (where N709 and the mill road start)
-jx, jz = R['N709']['pts'][0]; J709 = seg_dist(jx, jz, R['N7']['pts'])[1]
-mx, mz = R['jutemill']['pts'][0]; JMILL = seg_dist(mx, mz, R['N7']['pts'])[1]
+jx, jz = R['N709']['pts'][1]; J709 = seg_dist(jx, jz, R['N7']['pts'])[1]
+mx, mz = R['jutemill']['pts'][1]; JMILL = seg_dist(mx, mz, R['N7']['pts'])[1]
 JS = [(jx, jz), (mx, mz)]
 print('N7 junctions at s =', round(J709), round(JMILL), 'N7 length', round(L['N7'].len))
 
@@ -62,6 +87,8 @@ def zone(name, s):
     if name == 'N7':
         if min(abs(s - J709), abs(s - JMILL)) < 300: return ([('tinrow', 4), ('tinshop', 2), ('shoprow', 1.6), ('brick2', 1.5), ('brick3', 1.2)], 3.0)
         return ([('tin', 1), ('tinshop', 1), ('brick2', 0.5)], 4.0) if random.random() < 0.3 else (None, 0)
+    if name not in ('N7', 'N709', 'jutemill'):
+        return (None, 0)
     if name == 'N709':
         return ([('tinshop', 2), ('tinrow', 1)], 3.0) if s < 140 else (None, 0)
 def choose(mix):
@@ -79,7 +106,7 @@ def clear_of_roads(x, z, own, margin):
     return True
 def site_ok(x, z, m):
     return poly_dist(wtp['boundary'], x, z) > m and poly_dist(intake['boundary'], x, z) > m and not wet(x, z, m)
-for r in roads:
+for r in MAIN:
     name, w, line = r['name'], r['width'], L[r['name']]
     for side in (1, -1):        # +1 = left of the point order
         s = 6.0
@@ -118,7 +145,7 @@ def free(x, z, own, m=1.2):
         if abs(u) < fw / 2 + 1 and abs(v) < dp / 2 + 1: return False
     return True
 KIND = {'N709': [0, 3, 8, 16, 15, 0, 8], 'N7': [8, 0, 3, 8, 15], 'jutemill': [11, 11, 11, 0]}
-for r in roads:
+for r in MAIN:
     name, w = r['name'], r['width']
     for side in (1, -1):
         dist = {'N709': 16, 'N7': 22, 'jutemill': 26}[name]

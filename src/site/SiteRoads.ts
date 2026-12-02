@@ -53,7 +53,7 @@ function roadTexture(kind: string): THREE.CanvasTexture {
     g.fillStyle = '#e9e7df';
     g.fillRect(5, 0, 3, H);
     g.fillRect(W - 8, 0, 3, H);
-    g.fillRect(W / 2 - 1.5, 0, 3, H / 4);
+    if (kind !== 'link') g.fillRect(W / 2 - 1.5, 0, 3, H / 4);
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.ClampToEdgeWrapping;
@@ -79,11 +79,12 @@ export class SiteRoads {
     const R = physics.RAPIER;
     const body = physics.world.createRigidBody(R.RigidBodyDesc.fixed());
     const kinds = layout.roadKinds ?? {};
-    let order = 0;
+    // at a joint the main road is drawn on top (its markings run through): N7, then N709, the mill road, the gate links
+    const PRIORITY: Record<string, number> = { n7: 3, n709: 2, bazar: 1, link: 0 };
     for (const [name, pts] of Object.entries(layout.roads)) {
       const kind = kinds[name];
       if (!kind) continue;
-      this.root.add(this.ribbon(pts, layout.roadWidths?.[name] ?? 6, kind, order++));
+      this.root.add(this.ribbon(pts, layout.roadWidths?.[name] ?? 6, kind, PRIORITY[kind] ?? 0));
     }
     this.buildPoles(R);
     this.buildSigns(R);

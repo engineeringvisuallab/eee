@@ -169,7 +169,10 @@ export class SiteEngine {
     const roads = new SiteRoads(layout, terrain, physics);
     root.add(roads.root);
     const kinds = layout.roadKinds ?? {};
-    const lifeRoads: LifeRoad[] = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? 4.5, kind: kinds[k] }));
+    // (the short gate links are not driven: the traffic stays on the through roads)
+    const lifeRoads: LifeRoad[] = Object.entries(layout.roads)
+      .filter(([k]) => kinds[k] !== 'link' && !k.startsWith('intake:'))
+      .map(([k, pts]) => ({ pts, width: layout.roadWidths?.[k] ?? 4.5, kind: kinds[k] }));
     this.traffic = new SiteTraffic(lifeRoads, terrain, physics);
     root.add(this.traffic.root);
     const inside = (poly: [number, number][], pts: [number, number][]) => pts.some(([x, z]) => polyDistance(poly, x, z) < 1);
