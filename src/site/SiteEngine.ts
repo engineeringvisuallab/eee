@@ -28,6 +28,8 @@ import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance, type Pool } from './SiteTerrain';
 import { SiteIntake, shapeIntakeGround } from './SiteIntake';
 import { SitePipes, type PipesData } from './SitePipes';
+import { SiteWtpDetail, type WtpDetailData } from './SiteWtpDetail';
+import { SiteAdmin, type AdminData } from './SiteAdmin';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
@@ -63,23 +65,31 @@ export class SiteEngine {
   private wtp: SiteWtp;
   private intake?: SiteWtp;
   private intakeMech?: SiteIntakeMech;
+  private wtpDetail?: SiteWtpDetail;
+  private admin?: SiteAdmin;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
   private lifeP = new THREE.Vector3();
   private lifeJ = new THREE.Vector3();
+  private gateP = new THREE.Vector3();
+  private gateJ = new THREE.Vector3();
 
   static async create(container: HTMLElement, progress: (f: number, msg: string) => void): Promise<SiteEngine> {
     const base = import.meta.env.BASE_URL + 'site/';
     progress(0.15, 'Loading physics and DEM…');
     const bus = new EventBus<EngineEvents>();
-    const [physics, data, layout, plan, intake, pipes] = await Promise.all([
+    const [physics, data, layout, plan, intake, pipes, wtpDetail, admin] = await Promise.all([
       PhysicsWorld.create(bus),
       loadSiteData(base),
       fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
       fetch(base + 'wtp.json').then((r) => r.json() as Promise<WtpPlan>),
       fetch(base + 'intake.json').then((r) => r.json() as Promise<WtpPlan>),
       fetch(base + 'pipes.json').then((r) => r.json() as Promise<PipesData>),
+      fetch(base + 'wtp_detail.json').then((r) => r.json() as Promise<WtpDetailData>).catch(() => undefined),
+      fetch(base + 'admin.json').then((r) => r.json() as Promise<AdminData>).catch(() => undefined),
     ]);
+    // without admin.json the simple admin block of the plan is drawn
+    if (!admin) plan.detailed = (plan.detailed ?? []).filter((id) => id !== 'admin');
     progress(0.4, 'Loading the WTP model…');
     const model = plan.model ? await new GLTFLoader().loadAsync(base + plan.model.file).then((g) => g.scene).catch(() => undefined) : undefined;
     progress(0.5, 'Building terrain, river, trees and houses…');
@@ -127,7 +137,7 @@ export class SiteEngine {
     let nx = ez / el, nz = -ex / el;
     if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
     START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
-    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools, pipes);
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools, pipes, wtpDetail, admin);
   }
 
   private constructor(
@@ -143,6 +153,8 @@ export class SiteEngine {
     intake?: WtpPlan,
     intakePools: Pool[] = [],
     pipes?: PipesData,
+    wtpDetail?: WtpDetailData,
+    admin?: AdminData,
   ) {
     this.bus = bus;
     const t = terrain;
@@ -169,6 +181,19 @@ export class SiteEngine {
     root.add(this.world.root);
     this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms, model);
     root.add(this.wtp.root);
+    // hand rails, water in the basins, the filter beds and their backwash cycle (on the SketchUp block)
+    if (model && wtpDetail) {
+      this.wtpDetail = new SiteWtpDetail(model, wtpDetail, physics, this.wtp, this.env.skyUniforms);
+      this.wtp.root.add(this.wtpDetail.root);
+    }
+    // admin building with the SCADA room (KWSP2-AFIL-ADM-A-01 .. A-20)
+    const adminRect = plan.structures.find((s) => s.id === 'admin');
+    if (admin && adminRect) {
+      this.admin = new SiteAdmin(admin, adminRect, physics, this.wtp);
+      root.add(this.admin.root);
+      const det = this.wtpDetail;
+      if (det) this.admin.scada.source.filters = () => det.filters.map((f) => f.state);
+    }
     // AI traffic on the site roads, staff walking in the plant (what they do there comes later)
     // the three roads of the map: surfaces, poles and wires, banners, speed breakers
     const roads = new SiteRoads(layout, terrain, physics);
@@ -242,9 +267,9 @@ export class SiteEngine {
     this.cams.setFirstPersonCamera(this.firstPerson);
     this.cams.setDriverCamera(new DriverCamera(this.camera, this.input, () => (this.driving ? this.jeep : null)));
 
-    // the Jeep, parked beside the player outside the main gate, nose towards the gate
-    const jx = START.x - gateOut.nz * 7 + gateOut.nx * 2;
-    const jz = START.z + gateOut.nx * 7 + gateOut.nz * 2;
+    // the Jeep, parked on the gate road (on its left half) in front of the player, nose towards the gate
+    const jx = START.x - gateOut.nx * 6 - gateOut.nz * 1.6;
+    const jz = START.z - gateOut.nz * 6 + gateOut.nx * 1.6;
     this.jeep = new Vehicle({ physics, terrain: terrainApi, origin: this.origin, scene: this.scene, bus }, JEEP, new THREE.Vector3(jx, t.heightAt(jx, jz) + 1.2, jz), Math.atan2(gateOut.nx, gateOut.nz));
     this.orbit.yaw = Math.atan2(gateOut.nx, gateOut.nz);
     this.jeep.setEnabled(true);
@@ -335,6 +360,12 @@ export class SiteEngine {
     this.player.update(dt, alpha);
     this.staff.update(dt);
     this.intakeMech?.update(dt);
+    this.wtpDetail?.update(dt, this.time.elapsed);
+    // automatic gates (WTP and intake) open for the player on foot, or for the Jeep while somebody drives it (not for a parked Jeep)
+    const near = [this.driving ? this.jeep.getWorldPosition(this.gateJ) : this.player.getWorldPosition(this.gateP)];
+    this.wtp.updateGates(dt, near);
+    this.intake?.updateGates(dt, near);
+    this.admin?.update(dt, near, this.time.elapsed);
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
     this.orbit.allowUnderwater = this.player.active && !this.player.inVehicle && this.player.swimming;
@@ -365,6 +396,7 @@ export class SiteEngine {
   /** U: the ground (terrain, WTP / intake pads, road surfaces) drawn see-through, to show the buried pipes. */
   private setGroundXray(on: boolean): void {
     this.xray = on;
+    this.wtpDetail?.setXray(on);
     const seen = new Set<THREE.Material>();
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;

@@ -42,6 +42,8 @@ export interface WtpPlan {
   boundary: [number, number][];
   gate: { a: [number, number]; b: [number, number]; x: [number, number]; name?: string };
   structures: WtpStructure[];
+  /** Structures drawn by their own detailed class (e.g. 'admin' -> SiteAdmin): the simple block is not built. */
+  detailed?: string[];
   oht?: { x: number; z: number; r: number; h: number; capacity: string };
   trees: [number, number][];
   roads: { name: string; width: number; pts: [number, number][] }[];
@@ -90,6 +92,7 @@ export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
 export class SiteWtp {
   readonly root = new THREE.Group();
   private labels: THREE.Sprite[] = [];
+  private gates: { x: number; z: number; leaves: { pivot: THREE.Group; openAngle: number }[]; f: number; collider: ReturnType<PhysicsWorld['world']['createCollider']> }[] = [];
   private water: WaterMaterial;
   private body;
 
@@ -107,7 +110,8 @@ export class SiteWtp {
     this.buildGround();
     this.buildWall();
     const replaced = new Set(plan.model?.replaces ?? []);
-    for (const s of plan.structures) if (!(model && replaced.has(s.id))) this.buildStructure(s);
+    const detailed = new Set(plan.detailed ?? []);
+    for (const s of plan.structures) if (!(model && replaced.has(s.id)) && !detailed.has(s.id)) this.buildStructure(s);
     if (plan.ipr) this.buildStructure(plan.ipr.water); // sheet pile, capping beam, railing, basin lining
     if (model && plan.model) this.placeModel(model, plan.model);
     if (plan.oht) this.buildOht();
@@ -129,20 +133,29 @@ export class SiteWtp {
       if (m.isMesh && hide.has((m.material as THREE.Material).name)) drop.push(m);
     });
     for (const o of drop) o.removeFromParent();
-    // triangles cut away (model coordinates, a box per material), e.g. the cover slab over the basins
+    // flat faces clipped away (model coordinates, a box per material): the part of every triangle that lies in the box (all
+    // three corners within its height range) is cut out exactly, the rest kept, e.g. the cover slab over the open basins
     for (const c of at.cut ?? []) {
       model.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (!m.isMesh || (m.material as THREE.Material).name !== c.mat || !m.geometry.index) return;
-        const p = m.geometry.attributes.position;
-        const ix = m.geometry.index.array;
-        const keep: number[] = [];
-        const inBox = (v: number) => {
-          const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
-          return x >= c.min[0] && x <= c.max[0] && y >= c.min[1] && y <= c.max[1] && z >= c.min[2] && z <= c.max[2];
-        };
-        for (let i = 0; i < ix.length; i += 3) if (!(inBox(ix[i]) && inBox(ix[i + 1]) && inBox(ix[i + 2]))) keep.push(ix[i], ix[i + 1], ix[i + 2]);
-        m.geometry.setIndex(keep);
+        if (!m.isMesh || (m.material as THREE.Material).name !== c.mat) return;
+        const g = m.geometry;
+        const p = g.attributes.position;
+        const ix = g.index ? g.index.array : Uint32Array.from({ length: p.count }, (_, i) => i);
+        const out: number[] = [];
+        const P = (v: number): [number, number, number] => [p.getX(v), p.getY(v), p.getZ(v)];
+        for (let i = 0; i < ix.length; i += 3) {
+          const tri = [P(ix[i]), P(ix[i + 1]), P(ix[i + 2])];
+          const flat = tri.every((q) => q[1] >= c.min[1] && q[1] <= c.max[1]);
+          const touches = flat && tri.some((q) => q[0] > c.min[0]) && tri.some((q) => q[0] < c.max[0]) && tri.some((q) => q[2] > c.min[2]) && tri.some((q) => q[2] < c.max[2]);
+          if (!touches) { for (const q of tri) out.push(...q); continue; }
+          for (const poly of outsideOfRect(tri, c.min[0], c.min[2], c.max[0], c.max[2]))
+            for (let k = 1; k + 1 < poly.length; k++) out.push(...poly[0], ...poly[k], ...poly[k + 1]);
+        }
+        const ng = new THREE.BufferGeometry();
+        ng.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+        g.dispose();
+        m.geometry = ng;
       });
     }
     model.updateMatrixWorld(true);
@@ -392,7 +405,7 @@ export class SiteWtp {
         const mid = s0 + len / 2;
         this.place(kk.finish(len, T, H), a[0] + dirx * mid, a[1] + dirz * mid, yaw, this.t.surfaceAt(a[0] + dirx * mid, a[1] + dirz * mid) - 0.05);
       }
-      // the gate: two pillars and two steel leaves (one open, one closed)
+      // the gate: two pillars and two steel leaves on hinges; they swing open (inwards) when the player or the Jeep comes near
       if (cuts.length === 2) {
         const gk = new Kit();
         gk.solidBlock(() => {
@@ -400,13 +413,44 @@ export class SiteWtp {
             gk.box((sgn * (GATE + 0.6)) / 2, 0, 0, 0.6, 3.0, 0.6, 0xcdc5b4);
             gk.box((sgn * (GATE + 0.6)) / 2, 3.0, 0, 0.8, 0.12, 0.8, 0x9c968a);
           }
-          // both leaves swung open, so the Jeep can drive in
-          gk.box(-(GATE / 2 - 0.2), 0.1, GATE / 4, 0.06, 2.0, GATE / 2 - 0.1, 0x2e5d7a);
-          gk.box(GATE / 2 - 0.2, 0.1, GATE / 4, 0.06, 2.0, GATE / 2 - 0.1, 0x2e5d7a);
         });
         const gpx = a[0] + dirx * tg;
         const gpz = a[1] + dirz * tg;
+        const gy = this.t.surfaceAt(gpx, gpz);
         this.place(gk.finish(GATE, 1, 3), gpx, gpz, yaw);
+        // which side of the wall is inside (model +Z or -Z)
+        const inZ = polyDist(pts, gpx + Math.sin(yaw) * 3, gpz + Math.cos(yaw) * 3) < 0 ? 1 : -1;
+        const frame = new THREE.Group();
+        frame.position.set(gpx, gy, gpz);
+        frame.rotation.y = yaw;
+        this.root.add(frame);
+        const leafW = GATE / 2 - 0.1;
+        const mat = new THREE.MeshLambertMaterial({ color: 0x2e5d7a });
+        const leaves: { pivot: THREE.Group; openAngle: number }[] = [];
+        for (const sgn of [-1, 1]) {
+          const pivot = new THREE.Group();
+          pivot.position.set((sgn * GATE) / 2, 0.1, 0);
+          // leaf: frame + vertical bars (steel), from the hinge towards the middle
+          const g = new THREE.Group();
+          const bar = (x: number, y: number, w: number, h: number) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), mat);
+            m.position.set(x, y, 0);
+            m.castShadow = true;
+            g.add(m);
+          };
+          const dir = -sgn; // the leaf runs from the hinge towards the centre
+          bar((dir * leafW) / 2, 0.05, leafW, 0.1);
+          bar((dir * leafW) / 2, 1.95, leafW, 0.1);
+          bar((dir * leafW) / 2, 1.0, leafW, 0.06);
+          for (let x = 0; x <= leafW + 0.01; x += 0.15) bar(dir * x, 1.0, 0.04, 2.0);
+          pivot.add(g);
+          frame.add(pivot);
+          // left leaf (hinge at -X) points along +X; turning by -inZ*90 deg points it inside; the right leaf the other way
+          leaves.push({ pivot, openAngle: sgn < 0 ? -inZ * (Math.PI / 2) : inZ * (Math.PI / 2) });
+        }
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        const col = this.physics.world.createCollider(R.ColliderDesc.cuboid(GATE / 2, 1.1, 0.08).setTranslation(gpx, gy + 1.1, gpz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), this.body);
+        this.gates.push({ x: gpx, z: gpz, leaves, f: 0, collider: col });
         this.label(this.plan.gate.name ?? 'Main gate', gpx, this.plan.pad + 4.2, gpz);
       }
     }
@@ -661,11 +705,54 @@ export class SiteWtp {
 
   private lp = new THREE.Vector3();
   /** `ox`, `oz` = floating origin (absolute = scene + origin). */
+  /**
+   * Automatic gates: they open slowly (about 5 s) when the player or the Jeep (absolute positions) is within 12 m, and close
+   * again when nobody is near. While a gate is shut its collider blocks the way.
+   */
+  updateGates(dt: number, near: THREE.Vector3[]): void {
+    for (const g of this.gates) {
+      const want = near.some((p) => Math.hypot(p.x - g.x, p.z - g.z) < 12) ? 1 : 0;
+      const step = dt / 5;
+      g.f = want > g.f ? Math.min(1, g.f + step) : Math.max(0, g.f - step);
+      const e = g.f * g.f * (3 - 2 * g.f);
+      for (const l of g.leaves) l.pivot.rotation.y = l.openAngle * e;
+      g.collider.setEnabled(g.f < 0.05);
+    }
+  }
+
   update(time: number, camera: THREE.Camera, ox = 0, oz = 0): void {
     this.water.update(time, ox, oz);
     // name boards only near the camera
     for (const l of this.labels) l.visible = l.getWorldPosition(this.lp).distanceTo(camera.position) < 160;
   }
+}
+
+type V3 = [number, number, number];
+/** Clip a convex polygon to the half-plane where (axis 0 = x, 2 = z) sign * (q[axis] - v) >= 0. */
+function clipHalf(poly: V3[], axis: 0 | 2, v: number, sign: 1 | -1): V3[] {
+  const res: V3[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const da = sign * (a[axis] - v);
+    const db = sign * (b[axis] - v);
+    if (da >= 0) res.push(a);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
+  }
+  return res;
+}
+
+/** The parts of a triangle outside the rectangle [x0, x1] x [z0, z1] (XZ), as convex polygons. */
+function outsideOfRect(tri: V3[], x0: number, z0: number, x1: number, z1: number): V3[][] {
+  const left = clipHalf(tri, 0, x0, -1);
+  const right = clipHalf(tri, 0, x1, 1);
+  const mid = clipHalf(clipHalf(tri, 0, x0, 1), 0, x1, -1);
+  const front = clipHalf(mid, 2, z0, -1);
+  const back = clipHalf(mid, 2, z1, 1);
+  return [left, right, front, back].filter((q) => q.length >= 3);
 }
 
 function polyDist(poly: [number, number][], x: number, z: number): number {

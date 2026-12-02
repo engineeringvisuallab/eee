@@ -79,10 +79,18 @@ ipr_pump = dict(x=pc[0], z=pc[1], yaw=round(YAW, 4))
 mo = loc((108.65, 96.0))
 model = dict(file='wtp_model.glb', x=mo[0], z=mo[1], y=6.8, yaw=round(YAW + math.pi / 2, 4),
              replaces=['chemical', 'chlorine', 'parshall', 'flocculation', 'sedimentation', 'filter', 'cw-channel'],
-             hide=['Polished_Concrete_New'],
-             cut=[dict(mat='cc_color', min=[19.0, 6.8, -31.0], max=[47.0, 7.2, -2.0])])  # cover slab over floc / sed (user: remove)  # the deck over the basins (user: not needed)
+             # the duplicate floc baffles, and the filter media / water of the model (SiteWtpDetail draws the real bed and the water)
+             hide=['Polished_Concrete_New', 'SAND', 'Groundcover_River_Rock_4_inch', 'Water_Dark_Blue'],
+             # the cover slab over the open basins is clipped away (user: remove the deck); the wall tops, the 1.1 m walkway round
+             # the block, the walkway over the common channel (KWSP2-AWTP-C-02 top plan) and the one between sed and floc stay
+             cut=[dict(mat='cc_color', min=[x0, 6.8, z0], max=[x1, 7.2, z1]) for x0, z0, x1, z1 in [
+                 (20.47, -29.55, 32.07, -19.20), (20.47, -13.60, 32.07, -3.25),   # sedimentation basins
+                 (20.47, -18.90, 32.07, -17.70), (20.47, -15.10, 32.07, -13.90),  # launders
+                 (33.80, -29.21, 46.85, -16.55), (33.80, -16.25, 46.85, -3.58)]]  # flocculation units
+             # the flat sand / water faces the model draws in each filter box (SiteWtpDetail draws the bed and the water)
+             + [dict(mat='cc_color', min=[x0, 1.5, z0], max=[x0 + 4.5, 3.0, z0 + 5.5]) for x0 in (-0.04, 4.76, 9.56, 14.36) for z0 in (-29.05, -9.25)])
 out = dict(source='KWSP2-AWTP-G-01 General layout plan, Afil Gate SWTP (scale 1:800)', anchorUtm=[E0, N0], northDeg=9.96, pad=PAD,
-           iprWater=5.5, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
+           iprWater=5.5, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, detailed=['admin'], oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
            trees=trees, model=model, roads=roads, drains=drains, ipr=ipr, iprPump=ipr_pump, yaw=round(YAW, 4))
 json.dump(out, open(OUT + '/wtp.json', 'w'), indent=1)
 print('yaw deg', math.degrees(YAW), 'boundary', boundary)
