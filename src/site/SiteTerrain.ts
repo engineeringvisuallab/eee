@@ -22,7 +22,10 @@ export const APRON = 260;
 export const RIVER_FLOW = { x: 0.77 * 0.8, z: 0.63 * 0.8 };
 
 /** A rectangle of still water (model frame: +X = (cos yaw, -sin yaw), +Z = (sin yaw, cos yaw)). */
-export interface Pool { x: number; z: number; yaw: number; w: number; d: number; level: number; floor?: number }
+/** A footprint: a circle (r) or a rectangle w x d turned by yaw. */
+export interface Hole { x: number; z: number; yaw?: number; w?: number; d?: number; r?: number }
+
+export interface Pool { x: number; z: number; yaw: number; w: number; d: number; level: number; floor?: number; /** Round pool (radius, m): w / d are ignored. */ r?: number }
 
 export interface SiteData {
   meta: SiteMeta;
@@ -46,6 +49,10 @@ export async function loadSiteData(base: string): Promise<SiteData> {
 export class SiteTerrain {
   readonly meta: SiteMeta;
   readonly heights: Float32Array;
+  /** Heights for the ground collider: the same as `heights` except under dug holes. */
+  collHeights: Float32Array;
+  /** Footprints of buried structures (dig()): the ground there is cut away and lowered. */
+  readonly holes: Hole[] = [];
   readonly river: Uint8Array;
   readonly water: number;
   /** Minimal road API used by Vehicle (tyre grip per surface): all natural ground for now. */
@@ -58,6 +65,7 @@ export class SiteTerrain {
   constructor(d: SiteData) {
     this.meta = d.meta;
     this.heights = d.heights;
+    this.collHeights = d.heights;
     this.river = d.river;
     this.water = d.meta.water;
     this.x0 = -d.meta.sizeX / 2;
@@ -66,7 +74,36 @@ export class SiteTerrain {
     this.z1 = d.meta.sizeZ / 2;
   }
 
+  /**
+   * Ground height for physics and placing things: inside a dug hole (a buried tank, channel, pit) the dug level, elsewhere the
+   * ground surface. The drawn ground uses surfaceAt() and is cut away over the holes by the terrain shader.
+   */
   heightAt(x: number, z: number): number {
+    if (this.holes.length && this.inHole(x, z)) return this.interp(this.collHeights, x, z);
+    return this.interp(this.heights, x, z);
+  }
+
+  /** The drawn ground surface (no holes). */
+  surfaceAt(x: number, z: number): number {
+    return this.interp(this.heights, x, z);
+  }
+
+  inHole(x: number, z: number): boolean {
+    for (const f of this.holes) {
+      const dx = x - f.x;
+      const dz = z - f.z;
+      if (f.r !== undefined) {
+        if (dx * dx + dz * dz <= f.r * f.r) return true;
+      } else {
+        const c = Math.cos(f.yaw ?? 0);
+        const s = Math.sin(f.yaw ?? 0);
+        if (Math.abs(dx * c - dz * s) <= (f.w ?? 0) / 2 && Math.abs(dx * s + dz * c) <= (f.d ?? 0) / 2) return true;
+      }
+    }
+    return false;
+  }
+
+  private interp(H: Float32Array, x: number, z: number): number {
     const m = this.meta;
     let fx = (x - m.x0) / m.step;
     let fz = (z - m.z0) / m.step;
@@ -76,7 +113,6 @@ export class SiteTerrain {
     const iz = Math.floor(fz);
     const tx = fx - ix;
     const tz = fz - iz;
-    const H = this.heights;
     const i = iz * m.nx + ix;
     const a = H[i] + (H[i + 1] - H[i]) * tx;
     const b = H[i + m.nx] + (H[i + m.nx + 1] - H[i + m.nx]) * tx;
@@ -122,6 +158,10 @@ export class SiteTerrain {
     for (const p of this.pools) {
       const dx = x - p.x;
       const dz = z - p.z;
+      if (p.r !== undefined) {
+        if (dx * dx + dz * dz <= p.r * p.r) return p;
+        continue;
+      }
       const u = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw);
       const v = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
       if (Math.abs(u) <= p.w / 2 && Math.abs(v) <= p.d / 2) return p;
@@ -181,6 +221,34 @@ export class SiteTerrain {
           if (inset < 0) continue;
           H[i] = Math.min(H[i], b.profile ? profileAt(b.profile, inset) : b.top - Math.min(b.depth, inset / b.slope));
         }
+      }
+    }
+  }
+
+  /**
+   * Lower the ground to `level` inside a footprint (a rotated rectangle, or a circle when `r` is given), anywhere in the grid.
+   * Used under buried structures (tanks, channels, pits) so the ground does not fill them.
+   */
+  dig(f: Hole, level: number): void {
+    const m = this.meta;
+    if (this.collHeights === this.heights) this.collHeights = new Float32Array(this.heights);
+    this.holes.push(f);
+    const H = this.collHeights;
+    const R = f.r ?? Math.hypot(f.w ?? 0, f.d ?? 0) / 2;
+    const c = Math.cos(f.yaw ?? 0);
+    const s = Math.sin(f.yaw ?? 0);
+    const i0 = Math.max(0, Math.floor((f.x - R - m.x0) / m.step));
+    const i1 = Math.min(m.nx - 1, Math.ceil((f.x + R - m.x0) / m.step));
+    const j0 = Math.max(0, Math.floor((f.z - R - m.z0) / m.step));
+    const j1 = Math.min(m.nz - 1, Math.ceil((f.z + R - m.z0) / m.step));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = m.x0 + i * m.step - f.x;
+        const dz = m.z0 + j * m.step - f.z;
+        let inside: boolean;
+        if (f.r !== undefined) inside = dx * dx + dz * dz <= f.r * f.r;
+        else inside = Math.abs(dx * c - dz * s) <= (f.w ?? 0) / 2 && Math.abs(dx * s + dz * c) <= (f.d ?? 0) / 2;
+        if (inside) H[j * m.nx + i] = Math.min(H[j * m.nx + i], level);
       }
     }
   }

@@ -109,6 +109,54 @@ const FRAG_COLOR = /* glsl */ `
 let shared: THREE.MeshLambertMaterial | null = null;
 const uOrigin = { value: new THREE.Vector2() };
 
+// ---- holes: the ground is not drawn over buried structures (tanks, channels, pits), see SiteTerrain.dig()
+const MAX_HOLES = 24;
+const uHoleA = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // x, z, cos(yaw), sin(yaw)
+const uHoleB = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // half w, half d, r (> 0 = circle)
+const uHoleN = { value: 0 };
+
+/** Set the footprints where the ground is cut away (local metres). */
+export function setSiteHoles(holes: { x: number; z: number; yaw?: number; w?: number; d?: number; r?: number }[]): void {
+  uHoleN.value = Math.min(MAX_HOLES, holes.length);
+  holes.slice(0, MAX_HOLES).forEach((h, i) => {
+    uHoleA.value[i].set(h.x, h.z, Math.cos(h.yaw ?? 0), Math.sin(h.yaw ?? 0));
+    uHoleB.value[i].set((h.w ?? 0) / 2, (h.d ?? 0) / 2, h.r ?? 0, 0);
+  });
+}
+
+const HOLE_GLSL = /* glsl */ `
+uniform vec4 uHoleA[${MAX_HOLES}];
+uniform vec4 uHoleB[${MAX_HOLES}];
+uniform int uHoleN;
+uniform vec2 uHoleOrigin;
+varying vec3 vHoleWPos;
+bool siteInHole(vec2 p) {
+  for (int i = 0; i < ${MAX_HOLES}; i++) {
+    if (i >= uHoleN) break;
+    vec2 d = p - uHoleA[i].xy;
+    if (uHoleB[i].z > 0.0) {
+      if (dot(d, d) < uHoleB[i].z * uHoleB[i].z) return true;
+    } else {
+      float u = d.x * uHoleA[i].z - d.y * uHoleA[i].w;
+      float v = d.x * uHoleA[i].w + d.y * uHoleA[i].z;
+      if (abs(u) < uHoleB[i].x && abs(v) < uHoleB[i].y) return true;
+    }
+  }
+  return false;
+}
+`;
+
+/** Add the hole cut-out to a material's shader (call inside onBeforeCompile). */
+export function applySiteHoles(shader: { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string }): void {
+  Object.assign(shader.uniforms, { uHoleA, uHoleB, uHoleN, uHoleOrigin: uOrigin });
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vHoleWPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHoleWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + HOLE_GLSL)
+    .replace('void main() {', 'void main() {\n  if (uHoleN > 0 && siteInHole(vHoleWPos.xz + uHoleOrigin)) discard;');
+}
+
 /** One material for all the site ground (tiles and the apron round the image). */
 export function siteTerrainMaterial(waterY: number): THREE.MeshLambertMaterial {
   if (shared) return shared;
@@ -127,8 +175,9 @@ export function siteTerrainMaterial(waterY: number): THREE.MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_HEADER)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR);
+    applySiteHoles(shader);
   };
-  m.customProgramCacheKey = () => 'site-terrain-v1';
+  m.customProgramCacheKey = () => 'site-terrain-v2-holes';
   shared = m;
   return m;
 }

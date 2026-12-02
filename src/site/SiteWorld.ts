@@ -69,7 +69,7 @@ export class SiteWorld {
         for (let i = 0; i <= nx; i++) {
           const x = xa + ((xb - xa) * i) / nx;
           pos[p++] = x;
-          pos[p++] = t.heightAt(x, z);
+          pos[p++] = t.surfaceAt(x, z);
           pos[p++] = z;
         }
       }
@@ -227,7 +227,7 @@ export class SiteWorld {
     const ncols = m.nx - 1;
     // Rapier heightfield: column-major, rows along z, columns along x
     const col = new Float32Array(m.nx * m.nz);
-    for (let iz = 0; iz < m.nz; iz++) for (let ix = 0; ix < m.nx; ix++) col[iz + ix * m.nz] = this.terrain.heights[iz * m.nx + ix];
+    for (let iz = 0; iz < m.nz; iz++) for (let ix = 0; ix < m.nx; ix++) col[iz + ix * m.nz] = this.terrain.collHeights[iz * m.nx + ix];
     const sx = ncols * m.step;
     const sz = nrows * m.step;
     const body = this.physics.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(m.x0 + sx / 2, 0, m.z0 + sz / 2));

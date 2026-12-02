@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Kit, type BuiltBuilding } from '../buildings/models/BuildingKit';
 import { WaterMaterial, type SkyUniforms } from '../water/WaterMaterial';
+import { applySiteHoles } from './SiteTerrainMaterial';
 import type { Pool, SiteTerrain } from './SiteTerrain';
 
 /** wtp.json, written by tools/wtp/make_wtp.py from the general layout drawing. All positions are game-local metres. */
@@ -16,6 +17,8 @@ export interface WtpStructure {
   w: number;
   d: number;
   h?: number;
+  /** Base level (m) of the model; default the pad level. */
+  y0?: number;
   floors?: number;
   color?: number;
 }
@@ -25,6 +28,10 @@ export interface WtpPlan {
   pad: number;
   iprWater: number;
   iprBottom: number;
+  /** Intake civil structures (intake.json only, see SiteIntake). */
+  civil?: import('./SiteIntake').IntakeCivil;
+  /** Water bodies this plan made (filled by shapeWtpGround). */
+  pools?: Pool[];
   /** Ground blend outside the boundary (m), default 14. */
   blend?: number;
   /** IPR section (drawing KWSP2-AWTP-IPR-S-02): [inset from the sheet-pile line (m), level (m)]. */
@@ -48,6 +55,7 @@ const WATER_IN_TANK = 0.5; // water surface below the tank top (m)
 
 /** Ground reshaping for the plan: pad + the IPR basin. Call before the terrain mesh / collider are built. */
 export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
+  plan.pools = [];
   if (!plan.ipr) {
     t.shapeSite(plan.boundary, plan.pad, plan.blend ?? 14, []);
     return;
@@ -56,11 +64,15 @@ export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
   t.shapeSite(plan.boundary, plan.pad, plan.blend ?? 14, [
     { x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, top: plan.pad, depth: plan.pad - plan.iprBottom, slope: 2.5, profile: plan.iprSection },
   ]);
-  t.pools.push({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, level: plan.iprWater });
+  const add = (p: Pool) => {
+    t.pools.push(p);
+    plan.pools!.push(p);
+  };
+  add({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, level: plan.iprWater });
   const replaced = new Set(plan.model?.replaces ?? []);
   for (const s of plan.structures) {
     if (replaced.has(s.id)) continue;
-    if (s.kind === 'floc' || s.kind === 'sed' || s.kind === 'filter') t.pools.push({ x: s.x, z: s.z, yaw: s.yaw, w: s.w - 0.6, d: s.d - 0.6, level: plan.pad + (s.h ?? 4.7) - WATER_IN_TANK, floor: plan.pad });
+    if (s.kind === 'floc' || s.kind === 'sed' || s.kind === 'filter') add({ x: s.x, z: s.z, yaw: s.yaw, w: s.w - 0.6, d: s.d - 0.6, level: plan.pad + (s.h ?? 4.7) - WATER_IN_TANK, floor: plan.pad });
   }
 }
 
@@ -91,7 +103,7 @@ export class SiteWtp {
     for (const s of plan.structures) if (!(model && replaced.has(s.id))) this.buildStructure(s);
     if (model && plan.model) this.placeModel(model, plan.model);
     if (plan.oht) this.buildOht();
-    if (plan.ipr) for (const p of t.pools) this.buildPoolWater(p); // the pools all belong to the WTP plan
+    for (const p of plan.pools ?? []) this.buildPoolWater(p);
   }
 
   // ------------------------------------------------------------------ helpers
@@ -153,7 +165,7 @@ export class SiteWtp {
     this.label('Water treatment plant (flocculation, sedimentation, rapid sand filter)', at.x, at.y + 16, at.z);
   }
 
-  private place(b: BuiltBuilding, x: number, z: number, yaw: number, y = this.plan.pad): void {
+  place(b: BuiltBuilding, x: number, z: number, yaw: number, y = this.plan.pad): void {
     b.root.position.set(x, y, z);
     b.root.rotation.y = yaw;
     b.root.traverse((o) => {
@@ -179,7 +191,7 @@ export class SiteWtp {
     }
   }
 
-  private label(text: string, x: number, y: number, z: number): void {
+  label(text: string, x: number, y: number, z: number): void {
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d')!;
     ctx.font = '600 44px system-ui, sans-serif';
@@ -308,7 +320,7 @@ export class SiteWtp {
         const u = u0 + i * STEP;
         const v = v0 + j * STEP;
         const [x, z] = fromUV(u, v);
-        pos.push(x, this.t.heightAt(x, z) + 0.04, z);
+        pos.push(x, this.t.surfaceAt(x, z) + 0.04, z);
         uv.push((u - u0) / (u1 - u0), 1 - (v - v0) / (v1 - v0));
       }
     }
@@ -325,7 +337,10 @@ export class SiteWtp {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, color: new THREE.Color().setScalar(0.62), polygonOffset: true, polygonOffsetFactor: -2 }));
+    const padMat = new THREE.MeshLambertMaterial({ map: tex, color: new THREE.Color().setScalar(0.62), polygonOffset: true, polygonOffsetFactor: -2 });
+    padMat.onBeforeCompile = (sh) => applySiteHoles(sh);
+    padMat.customProgramCacheKey = () => 'wtp-pad-holes';
+    const mesh = new THREE.Mesh(geo, padMat);
     mesh.receiveShadow = true;
     mesh.name = 'wtp-pad';
     this.root.add(mesh);
@@ -365,7 +380,7 @@ export class SiteWtp {
           for (let q = 0; q <= n; q++) kk.box(-len / 2 + (q * len) / n, 0, 0, 0.4, H + 0.2, 0.4, 0xcdc5b4); // pillars every ~3 m
         });
         const mid = s0 + len / 2;
-        this.place(kk.finish(len, T, H), a[0] + dirx * mid, a[1] + dirz * mid, yaw, this.t.heightAt(a[0] + dirx * mid, a[1] + dirz * mid) - 0.05);
+        this.place(kk.finish(len, T, H), a[0] + dirx * mid, a[1] + dirz * mid, yaw, this.t.surfaceAt(a[0] + dirx * mid, a[1] + dirz * mid) - 0.05);
       }
       // the gate: two pillars and two steel leaves (one open, one closed)
       if (cuts.length === 2) {
@@ -539,8 +554,9 @@ export class SiteWtp {
       default:
         return;
     }
-    this.place(k.finish(s.w, s.d, h), s.x, s.z, s.yaw);
-    this.label(s.name, s.x, pad + labelY, s.z);
+    const base = s.y0 ?? pad;
+    this.place(k.finish(s.w, s.d, h), s.x, s.z, s.yaw, base);
+    if (!s.name.startsWith('_')) this.label(s.name, s.x, base + labelY, s.z);
   }
 
   /** Overhead tank (400 m3): RCC shaft + ring of columns with bracing, the tank on top, ladder and railing. */
@@ -579,11 +595,11 @@ export class SiteWtp {
   }
 
   // ------------------------------------------------------------------ water in the IPR and the tanks
-  private buildPoolWater(p: Pool): void {
+  buildPoolWater(p: Pool): void {
     const S = 4;
     const nx = Math.max(2, Math.ceil(p.w / S));
     const nz = Math.max(2, Math.ceil(p.d / S));
-    const g = new THREE.PlaneGeometry(p.w, p.d, nx, nz);
+    const g = p.r !== undefined ? new THREE.CircleGeometry(p.r, 48) : new THREE.PlaneGeometry(p.w, p.d, nx, nz);
     g.rotateX(-Math.PI / 2);
     const n = g.attributes.position.count;
     const depth = new Float32Array(n);

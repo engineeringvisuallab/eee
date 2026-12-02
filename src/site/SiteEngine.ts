@@ -21,9 +21,10 @@ import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
 import { SiteHud } from './SiteHud';
-import { setSiteTerrainOrigin } from './SiteTerrainMaterial';
+import { setSiteHoles, setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
-import { polyDistance } from './SiteTerrain';
+import { polyDistance, type Pool } from './SiteTerrain';
+import { SiteIntake, shapeIntakeGround } from './SiteIntake';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
 let START = { x: -268, z: 200 };
@@ -76,6 +77,8 @@ export class SiteEngine {
     const terrain = new SiteTerrain(data);
     shapeWtpGround(terrain, plan);
     shapeWtpGround(terrain, intake);
+    const intakePools = intake.civil ? shapeIntakeGround(terrain, intake.civil) : [];
+    setSiteHoles(terrain.holes);
     // the WTP replaces whatever the satellite-traced houses/trees had inside the boundary
     layout.houses = layout.houses.filter((h) => polyDistance(plan.boundary, h.x, h.z) > 4);
     layout.trees = layout.trees.filter((tr) => polyDistance(plan.boundary, tr.x, tr.z) > 2);
@@ -99,7 +102,7 @@ export class SiteEngine {
     let nx = ez / el, nz = -ex / el;
     if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
     START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
-    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake);
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools);
   }
 
   private constructor(
@@ -113,6 +116,7 @@ export class SiteEngine {
     gateOut: { nx: number; nz: number },
     model?: THREE.Object3D,
     intake?: WtpPlan,
+    intakePools: Pool[] = [],
   ) {
     this.bus = bus;
     const t = terrain;
@@ -141,6 +145,7 @@ export class SiteEngine {
     if (intake) {
       this.intake = new SiteWtp(terrain, intake, physics, this.env.skyUniforms);
       root.add(this.intake.root);
+      if (intake.civil) this.intake.root.add(new SiteIntake(intake.civil, physics, this.intake, intakePools).root);
     }
 
     const terrainApi = terrain as unknown as TerrainGenerator;
