@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Config } from '../core/Config';
 import { EventBus, type Bus, type EngineEvents } from '../core/EventBus';
 import { GameLoop } from '../core/GameLoop';
@@ -20,6 +21,7 @@ import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
 import { SiteHud } from './SiteHud';
+import { setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
 import { polyDistance } from './SiteTerrain';
 
@@ -54,24 +56,41 @@ export class SiteEngine {
   private tmp = new THREE.Vector3();
   private origin: FloatingOrigin;
   private wtp: SiteWtp;
+  private intake?: SiteWtp;
 
   static async create(container: HTMLElement, progress: (f: number, msg: string) => void): Promise<SiteEngine> {
     const base = import.meta.env.BASE_URL + 'site/';
     progress(0.15, 'Loading physics and DEM…');
     const bus = new EventBus<EngineEvents>();
-    const [physics, data, layout, plan] = await Promise.all([
+    const [physics, data, layout, plan, intake] = await Promise.all([
       PhysicsWorld.create(bus),
       loadSiteData(base),
       fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
       fetch(base + 'wtp.json').then((r) => r.json() as Promise<WtpPlan>),
+      fetch(base + 'intake.json').then((r) => r.json() as Promise<WtpPlan>),
     ]);
+    progress(0.4, 'Loading the WTP model…');
+    const model = plan.model ? await new GLTFLoader().loadAsync(base + plan.model.file).then((g) => g.scene).catch(() => undefined) : undefined;
     progress(0.5, 'Building terrain, river, trees and houses…');
     await new Promise((r) => setTimeout(r, 30));
     const terrain = new SiteTerrain(data);
     shapeWtpGround(terrain, plan);
+    shapeWtpGround(terrain, intake);
     // the WTP replaces whatever the satellite-traced houses/trees had inside the boundary
     layout.houses = layout.houses.filter((h) => polyDistance(plan.boundary, h.x, h.z) > 4);
     layout.trees = layout.trees.filter((tr) => polyDistance(plan.boundary, tr.x, tr.z) > 2);
+    layout.houses = layout.houses.filter((h) => polyDistance(intake.boundary, h.x, h.z) > 4);
+    layout.trees = layout.trees.filter((tr) => polyDistance(intake.boundary, tr.x, tr.z) > 2);
+    // site roads that run outside a boundary (e.g. the existing BC road by the intake) are painted on the terrain
+    layout.roadWidths = {};
+    for (const r of intake.roads) {
+      const [ax, az] = r.pts[0];
+      const [bx, bz] = r.pts[r.pts.length - 1];
+      if (polyDistance(intake.boundary, (ax + bx) / 2, (az + bz) / 2) > 0) {
+        layout.roads['intake:' + r.name] = r.pts;
+        layout.roadWidths['intake:' + r.name] = r.width;
+      }
+    }
     plan.trees.forEach(([x, z], i) => layout.trees.push({ x, z, k: WTP_TREE_KINDS[i % WTP_TREE_KINDS.length], s: 0.5 + ((i * 37) % 20) / 100, r: (i * 2.399) % 6.283 }));
     // start outside the main gate, facing it
     const g = plan.gate;
@@ -80,7 +99,7 @@ export class SiteEngine {
     let nx = ez / el, nz = -ex / el;
     if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
     START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
-    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz });
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake);
   }
 
   private constructor(
@@ -92,6 +111,8 @@ export class SiteEngine {
     base: string,
     plan: WtpPlan,
     gateOut: { nx: number; nz: number },
+    model?: THREE.Object3D,
+    intake?: WtpPlan,
   ) {
     this.bus = bus;
     const t = terrain;
@@ -115,8 +136,12 @@ export class SiteEngine {
     this.origin = new FloatingOrigin(root, bus);
     this.world = new SiteWorld(terrain, layout, physics, this.env.skyUniforms, base, this.renderer);
     root.add(this.world.root);
-    this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms);
+    this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms, model);
     root.add(this.wtp.root);
+    if (intake) {
+      this.intake = new SiteWtp(terrain, intake, physics, this.env.skyUniforms);
+      root.add(this.intake.root);
+    }
 
     const terrainApi = terrain as unknown as TerrainGenerator;
     const terrainPhysics = { hasColliderAt: () => true } as unknown as TerrainPhysics;
@@ -241,7 +266,9 @@ export class SiteEngine {
     this.env.update(this.camera, dt);
     this.world.update(this.time.elapsed);
     this.wtp.update(this.time.elapsed, this.camera);
+    this.intake?.update(this.time.elapsed, this.camera);
     this.origin.update(this.camera);
+    setSiteTerrainOrigin(this.origin.origin.x, this.origin.origin.z);
 
     // HUD: where am I (real coordinates)
     const focus = this.cams.isFreeFly ? this.camera.position : this.driving ? this.jeep.getWorldPosition(this.tmp) : this.player.getWorldPosition(this.tmp);

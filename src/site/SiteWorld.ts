@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { siteTerrainMaterial, roadAttribute } from './SiteTerrainMaterial';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { WaterMaterial, type SkyUniforms } from '../water/WaterMaterial';
@@ -10,13 +11,16 @@ import type { BuiltBuilding } from '../buildings/models/BuildingKit';
 import { APRON, RIVER_FLOW, SURROUND, type SiteTerrain } from './SiteTerrain';
 
 /** Brightness of the satellite drape under the game's sun + sky light. */
-const TERRAIN_GAIN = 0.42;
+/** Bhairab water level (m), see tools/build_terrain.py. */
+const RIVER_LEVEL = 1.0;
 
 export interface SiteLayout {
   tiles: { file: string; u0: number; u1: number; v0: number; v1: number }[];
   houses: { x: number; z: number; yaw: number; v: 'tin' | 'semi' | 'brick2' | 'brick3'; seed: number }[];
   trees: { x: number; z: number; k: number; s: number; r: number }[];
   roads: Record<string, [number, number][]>;
+  /** Widths (m) of extra roads painted on the terrain (by key in `roads`). */
+  roadWidths?: Record<string, number>;
 }
 
 /** Everything drawn in the site: satellite-draped DEM terrain, the Bhairab water, roadside trees and houses (+ their colliders). */
@@ -36,7 +40,7 @@ export class SiteWorld {
     renderer: THREE.WebGLRenderer,
   ) {
     this.root.name = 'site';
-    this.buildTerrain(renderer);
+    this.buildTerrain();
     this.buildSurround();
     this.water = new WaterMaterial(sky);
     this.buildWater();
@@ -47,10 +51,9 @@ export class SiteWorld {
   }
 
   // ------------------------------------------------------------------ terrain
-  private buildTerrain(renderer: THREE.WebGLRenderer): void {
+  private buildTerrain(): void {
     const t = this.terrain;
-    const loader = new THREE.TextureLoader();
-    const aniso = renderer.capabilities.getMaxAnisotropy();
+    const mat = siteTerrainMaterial(RIVER_LEVEL);
     const STEP = 2;
     for (const tile of this.layout.tiles) {
       const xa = t.x0 + tile.u0 * (t.x1 - t.x0);
@@ -60,9 +63,7 @@ export class SiteWorld {
       const nx = Math.max(2, Math.ceil((xb - xa) / STEP));
       const nz = Math.max(2, Math.ceil((zb - za) / STEP));
       const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
-      const uv = new Float32Array((nx + 1) * (nz + 1) * 2);
       let p = 0;
-      let q = 0;
       for (let j = 0; j <= nz; j++) {
         const z = za + ((zb - za) * j) / nz;
         for (let i = 0; i <= nx; i++) {
@@ -70,8 +71,6 @@ export class SiteWorld {
           pos[p++] = x;
           pos[p++] = t.heightAt(x, z);
           pos[p++] = z;
-          uv[q++] = i / nx;
-          uv[q++] = 1 - j / nz;
         }
       }
       const idx = new Uint32Array(nx * nz * 6);
@@ -88,16 +87,10 @@ export class SiteWorld {
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('aRoad', new THREE.BufferAttribute(roadAttribute(pos, this.layout.roads, this.layout.roadWidths), 2));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.computeVertexNormals();
       g.computeBoundingSphere();
-      const tex = loader.load(this.base + tile.file);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = aniso;
-      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-      // the photo already has the sun in it: light it softly so it keeps its own colours (hemi + sun would wash it out)
-      const mat = new THREE.MeshLambertMaterial({ map: tex, color: new THREE.Color().setScalar(TERRAIN_GAIN) });
       const mesh = new THREE.Mesh(g, mat);
       mesh.receiveShadow = true;
       mesh.name = 'terrain-' + tile.file;
@@ -140,8 +133,9 @@ export class SiteWorld {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(index);
+    g.setAttribute('aRoad', new THREE.Float32BufferAttribute(roadAttribute(pos, this.layout.roads, this.layout.roadWidths), 2));
     g.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.16, 0.24, 0.13) });
+    const mat = siteTerrainMaterial(RIVER_LEVEL);
     const apron = new THREE.Mesh(g, mat);
     apron.receiveShadow = true;
     apron.name = 'apron';

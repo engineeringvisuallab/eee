@@ -25,15 +25,21 @@ export interface WtpPlan {
   pad: number;
   iprWater: number;
   iprBottom: number;
+  /** Ground blend outside the boundary (m), default 14. */
+  blend?: number;
+  /** IPR section (drawing KWSP2-AWTP-IPR-S-02): [inset from the sheet-pile line (m), level (m)]. */
+  iprSection: [number, number][];
   yaw: number;
   boundary: [number, number][];
-  gate: { a: [number, number]; b: [number, number]; x: [number, number] };
+  gate: { a: [number, number]; b: [number, number]; x: [number, number]; name?: string };
   structures: WtpStructure[];
-  oht: { x: number; z: number; r: number; h: number; capacity: string };
+  oht?: { x: number; z: number; r: number; h: number; capacity: string };
   trees: [number, number][];
   roads: { name: string; width: number; pts: [number, number][] }[];
   drains: { name: string; width: number; pts: [number, number][] }[];
-  ipr: { water: WtpStructure; bank: WtpStructure };
+  ipr?: { water: WtpStructure; bank: WtpStructure };
+  /** The SketchUp model of the treatment block: its origin (slab top) at x, y, z, turned by yaw; `replaces` = structures it stands in for. */
+  model?: { file: string; x: number; z: number; y: number; yaw: number; replaces: string[]; hide?: string[]; cut?: { mat: string; min: [number, number, number]; max: [number, number, number] }[] };
 }
 
 const CONCRETE = 0xb9b5ab;
@@ -42,12 +48,18 @@ const WATER_IN_TANK = 0.5; // water surface below the tank top (m)
 
 /** Ground reshaping for the plan: pad + the IPR basin. Call before the terrain mesh / collider are built. */
 export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
+  if (!plan.ipr) {
+    t.shapeSite(plan.boundary, plan.pad, plan.blend ?? 14, []);
+    return;
+  }
   const w = plan.ipr.water;
-  t.shapeSite(plan.boundary, plan.pad, 14, [
-    { x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, top: plan.iprWater, depth: plan.iprWater - plan.iprBottom, slope: 2.5 },
+  t.shapeSite(plan.boundary, plan.pad, plan.blend ?? 14, [
+    { x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, top: plan.pad, depth: plan.pad - plan.iprBottom, slope: 2.5, profile: plan.iprSection },
   ]);
   t.pools.push({ x: w.x, z: w.z, yaw: w.yaw, w: w.w, d: w.d, level: plan.iprWater });
+  const replaced = new Set(plan.model?.replaces ?? []);
   for (const s of plan.structures) {
+    if (replaced.has(s.id)) continue;
     if (s.kind === 'floc' || s.kind === 'sed' || s.kind === 'filter') t.pools.push({ x: s.x, z: s.z, yaw: s.yaw, w: s.w - 0.6, d: s.d - 0.6, level: plan.pad + (s.h ?? 4.7) - WATER_IN_TANK, floor: plan.pad });
   }
 }
@@ -67,6 +79,7 @@ export class SiteWtp {
     private plan: WtpPlan,
     private physics: PhysicsWorld,
     sky: SkyUniforms,
+    model?: THREE.Object3D,
   ) {
     this.root.name = 'wtp';
     const R = physics.RAPIER;
@@ -74,13 +87,72 @@ export class SiteWtp {
     this.water = new WaterMaterial(sky);
     this.buildGround();
     this.buildWall();
-    for (const s of plan.structures) this.buildStructure(s);
-    this.buildOht();
-    for (const p of t.pools) this.buildPoolWater(p);
+    const replaced = new Set(plan.model?.replaces ?? []);
+    for (const s of plan.structures) if (!(model && replaced.has(s.id))) this.buildStructure(s);
+    if (model && plan.model) this.placeModel(model, plan.model);
+    if (plan.oht) this.buildOht();
+    if (plan.ipr) for (const p of t.pools) this.buildPoolWater(p); // the pools all belong to the WTP plan
   }
 
   // ------------------------------------------------------------------ helpers
   /** Put a finished model at (x, z) with the plan's yaw, standing on the pad, with its solid parts as colliders. */
+  /** The SketchUp treatment block: flat-shaded (the file carries no normals), shadows, a triangle-mesh collider per material. */
+  private placeModel(model: THREE.Object3D, at: NonNullable<WtpPlan['model']>): void {
+    model.position.set(at.x, at.y, at.z);
+    model.rotation.y = at.yaw;
+    // parts of the SketchUp model left out (by material name), e.g. the deck over the basins
+    const hide = new Set(at.hide ?? []);
+    const drop: THREE.Object3D[] = [];
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && hide.has((m.material as THREE.Material).name)) drop.push(m);
+    });
+    for (const o of drop) o.removeFromParent();
+    // triangles cut away (model coordinates, a box per material), e.g. the cover slab over the basins
+    for (const c of at.cut ?? []) {
+      model.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m.material as THREE.Material).name !== c.mat || !m.geometry.index) return;
+        const p = m.geometry.attributes.position;
+        const ix = m.geometry.index.array;
+        const keep: number[] = [];
+        const inBox = (v: number) => {
+          const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
+          return x >= c.min[0] && x <= c.max[0] && y >= c.min[1] && y <= c.max[1] && z >= c.min[2] && z <= c.max[2];
+        };
+        for (let i = 0; i < ix.length; i += 3) if (!(inBox(ix[i]) && inBox(ix[i + 1]) && inBox(ix[i + 2]))) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+        m.geometry.setIndex(keep);
+      });
+    }
+    model.updateMatrixWorld(true);
+    const R = this.physics.RAPIER;
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const sm = mat as THREE.MeshStandardMaterial;
+        sm.flatShading = true;
+        sm.side = THREE.DoubleSide;
+        sm.needsUpdate = true;
+      }
+      const g = m.geometry;
+      const pos = g.attributes.position;
+      const verts = new Float32Array(pos.count * 3);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        verts[i * 3] = v.x; verts[i * 3 + 1] = v.y; verts[i * 3 + 2] = v.z;
+      }
+      const idx = g.index ? new Uint32Array(g.index.array) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+      this.physics.world.createCollider(R.ColliderDesc.trimesh(verts, idx), this.body);
+    });
+    this.root.add(model);
+    this.label('Water treatment plant (flocculation, sedimentation, rapid sand filter)', at.x, at.y + 16, at.z);
+  }
+
   private place(b: BuiltBuilding, x: number, z: number, yaw: number, y = this.plan.pad): void {
     b.root.position.set(x, y, z);
     b.root.rotation.y = yaw;
@@ -179,12 +251,14 @@ export class SiteWtp {
       g.fillRect(Math.random() * cw, Math.random() * ch, 3, 3);
     }
     // IPR bank (light), then the basin lining (wet concrete / mud)
-    g.fillStyle = '#86a565';
-    path(rectPts(p.ipr.bank), true);
-    g.fill();
-    g.fillStyle = '#6c6a5d';
-    path(rectPts(p.ipr.water), true);
-    g.fill();
+    if (p.ipr) {
+      g.fillStyle = '#86a565';
+      path(rectPts(p.ipr.bank), true);
+      g.fill();
+      g.fillStyle = '#9b988e'; // CC block pitching on the slopes
+      path(rectPts(p.ipr.water), true);
+      g.fill();
+    }
     // concrete aprons round the process units and buildings
     g.fillStyle = '#b8b4aa';
     for (const st of p.structures) {
@@ -308,7 +382,7 @@ export class SiteWtp {
         const gpx = a[0] + dirx * tg;
         const gpz = a[1] + dirz * tg;
         this.place(gk.finish(GATE, 1, 3), gpx, gpz, yaw);
-        this.label('Main gate', gpx, this.plan.pad + 4.2, gpz);
+        this.label(this.plan.gate.name ?? 'Main gate', gpx, this.plan.pad + 4.2, gpz);
       }
     }
     void k;
@@ -438,7 +512,27 @@ export class SiteWtp {
         break;
       }
       case 'ipr': {
-        // inlet / outlet structures are separate; the water is a pool; a bank-top fence round the water
+        // steel sheet-pile wall on the 140 x 150 m line, from the berm (-0.5 m) up to an RCC capping beam 0.15 m over the ground,
+        // with the GI pipe railing on top (drawing KWSP2-AWTP-IPR-S-02)
+        const berm = this.plan.iprSection[0][1];
+        const top = pad + 0.15;
+        const T = 0.5;
+        const ipr = new Kit();
+        ipr.solidBlock(() => {
+          for (const [cx, cz, w, d] of [[0, -s.d / 2, s.w + T, T], [0, s.d / 2, s.w + T, T], [-s.w / 2, 0, T, s.d], [s.w / 2, 0, T, s.d]] as const) {
+            ipr.box(cx, berm - pad, cz, w, pad - berm - 0.4, d, 0x5d6168); // sheet pile
+            ipr.box(cx, -0.4, cz, w, top - pad + 0.4, d * 1.6, CONCRETE); // capping beam
+          }
+        });
+        {
+          for (const [cx, cz, w, d] of [[0, -s.d / 2, s.w, 0], [0, s.d / 2, s.w, 0], [-s.w / 2, 0, 0, s.d], [s.w / 2, 0, 0, s.d]] as const) {
+            ipr.furn(cx, top - pad + 0.95, cz, Math.max(w, 0.06), 0.06, Math.max(d, 0.06), 0xb7bcc2, false); // top rail
+            ipr.furn(cx, top - pad + 0.5, cz, Math.max(w, 0.05), 0.05, Math.max(d, 0.05), 0xb7bcc2, false); // mid rail
+          }
+          for (let a = -s.w / 2; a <= s.w / 2; a += 3.2) for (const zz of [-s.d / 2, s.d / 2]) ipr.furn(a, top - pad, zz, 0.06, 1.0, 0.06, 0xb7bcc2, false);
+          for (let b = -s.d / 2; b <= s.d / 2; b += 3.2) for (const xx of [-s.w / 2, s.w / 2]) ipr.furn(xx, top - pad, b, 0.06, 1.0, 0.06, 0xb7bcc2, false);
+        }
+        this.place(ipr.finish(s.w, s.d, 2), s.x, s.z, s.yaw);
         this.label(s.name, s.x, pad + 6, s.z);
         return;
       }
@@ -451,7 +545,7 @@ export class SiteWtp {
 
   /** Overhead tank (400 m3): RCC shaft + ring of columns with bracing, the tank on top, ladder and railing. */
   private buildOht(): void {
-    const o = this.plan.oht;
+    const o = this.plan.oht!;
     const k = new Kit();
     const H = o.h - 6; // top of the staging
     k.solidBlock(() => {

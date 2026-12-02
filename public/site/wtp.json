@@ -6,8 +6,22 @@
  ],
  "northDeg": 9.96,
  "pad": 6.5,
- "iprWater": 5.5,
- "iprBottom": 1.0,
+ "iprWater": 6.3,
+ "iprBottom": -7.0,
+ "iprSection": [
+  [
+   0,
+   -0.5
+  ],
+  [
+   3.0,
+   -0.5
+  ],
+  [
+   19.25,
+   -7.0
+  ]
+ ],
  "boundary": [
   [
    -441.61,
@@ -464,6 +478,40 @@
    404.89
   ]
  ],
+ "model": {
+  "file": "wtp_model.glb",
+  "x": -532.87,
+  "z": 404.2,
+  "y": 6.8,
+  "yaw": 2.9501,
+  "replaces": [
+   "chemical",
+   "chlorine",
+   "parshall",
+   "flocculation",
+   "sedimentation",
+   "filter",
+   "cw-channel"
+  ],
+  "hide": [
+   "Polished_Concrete_New"
+  ],
+  "cut": [
+   {
+    "mat": "cc_color",
+    "min": [
+     19.0,
+     6.8,
+     -31.0
+    ],
+    "max": [
+     47.0,
+     7.2,
+     -2.0
+    ]
+   }
+  ]
+ },
  "roads": [
   {
    "name": "7.3 m RCC road",
@@ -599,7 +647,7 @@
  "ipr": {
   "water": {
    "id": "ipr",
-   "name": "Impounding reservoir (IPR) 140 m x 150 m",
+   "name": "Impounding reservoir (IPR) 140 m x 150 m, bottom -7.00 m, max WL +6.50 m",
    "kind": "ipr",
    "x": -505.4,
    "z": 320.9,
