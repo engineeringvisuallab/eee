@@ -156,7 +156,7 @@ export class SiteTerrain {
    * Reshape the ground for a site: flat pad (level `pad`) inside `poly`, fading back to the DEM over `blend` m outside it,
    * and optional basins (rectangles dug `depth` m below `top` with side slopes 1:`slope`). The grid is changed in place, so the mesh and the collider follow.
    */
-  shapeSite(poly: [number, number][], pad: number, blend: number, basins: { x: number; z: number; yaw: number; w: number; d: number; top: number; depth: number; slope: number }[]): void {
+  shapeSite(poly: [number, number][], pad: number, blend: number, basins: { x: number; z: number; yaw: number; w: number; d: number; top: number; depth: number; slope: number; profile?: [number, number][] }[]): void {
     const m = this.meta;
     const H = this.heights;
     for (let iz = 0; iz < m.nz; iz++) {
@@ -179,7 +179,7 @@ export class SiteTerrain {
           const v = Math.abs(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw));
           const inset = Math.min(b.w / 2 - u, b.d / 2 - v);
           if (inset < 0) continue;
-          H[i] = Math.min(H[i], b.top - Math.min(b.depth, inset / b.slope));
+          H[i] = Math.min(H[i], b.profile ? profileAt(b.profile, inset) : b.top - Math.min(b.depth, inset / b.slope));
         }
       }
     }
@@ -215,6 +215,17 @@ export class SiteTerrain {
     const py = g.P1[1] - uy;
     return { x: (px - g.imgW / 2) * g.scale, z: (py - g.imgH / 2) * g.scale };
   }
+}
+
+/** Piecewise-linear section: [inset from the edge (m), level (m)] pairs, held flat past the last one. */
+function profileAt(prof: [number, number][], inset: number): number {
+  if (inset <= prof[0][0]) return prof[0][1];
+  for (let i = 1; i < prof.length; i++) {
+    const [a, la] = prof[i - 1];
+    const [b, lb] = prof[i];
+    if (inset <= b) return la + ((lb - la) * (inset - a)) / (b - a || 1);
+  }
+  return prof[prof.length - 1][1];
 }
 
 /** Signed distance (m) from a point to a polygon: negative inside. */
