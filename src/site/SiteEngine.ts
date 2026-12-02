@@ -75,6 +75,18 @@ export class SiteEngine {
     progress(0.5, 'Building terrain, river, trees and houses…');
     await new Promise((r) => setTimeout(r, 30));
     const terrain = new SiteTerrain(data);
+    // roads on a +6.50 m embankment (the WTP pad level), sloping up to the intake level (+7.00) over the last 40 m to the intake
+    const ROAD_LEVEL = 6.5;
+    const roadLevel = (x: number, z: number): number => {
+      const d = polyDistance(intake.boundary, x, z);
+      let k = Math.max(0, Math.min(1, 1 - d / 40));
+      k = k * k * (3 - 2 * k);
+      return ROAD_LEVEL + (intake.pad - ROAD_LEVEL) * k;
+    };
+    const ROAD_WIDTH: Record<string, number> = { highway: 7.5, leftroad: 4.5, millroad: 4.5, southroad: 4.5 };
+    const embank = Object.entries(layout.roads).map(([k, pts]) => ({ pts, width: ROAD_WIDTH[k] ?? 4 }));
+    for (const r of intake.roads) if (polyDistance(intake.boundary, (r.pts[0][0] + r.pts[r.pts.length - 1][0]) / 2, (r.pts[0][1] + r.pts[r.pts.length - 1][1]) / 2) > 0) embank.push({ pts: r.pts, width: r.width });
+    terrain.shapeRoads(embank, roadLevel);
     shapeWtpGround(terrain, plan);
     shapeWtpGround(terrain, intake);
     const intakePools = intake.civil ? shapeIntakeGround(terrain, intake.civil) : [];

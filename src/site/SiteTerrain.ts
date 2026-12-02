@@ -236,6 +236,47 @@ export class SiteTerrain {
   }
 
   /**
+   * Raise (or cut) the ground along roads to the road level: the strip plus 1 m shoulders at `levelAt(x, z)`,
+   * side slopes 1:2 down (embankment) or up (cut) to the natural ground.
+   */
+  shapeRoads(roads: { pts: [number, number][]; width: number }[], levelAt: (x: number, z: number) => number): void {
+    const m = this.meta;
+    const H = this.heights;
+    const SLOPE = 2;
+    for (const r of roads) {
+      const hw = r.width / 2 + 1;
+      for (let k = 1; k < r.pts.length; k++) {
+        const [ax, az] = r.pts[k - 1];
+        const [bx, bz] = r.pts[k];
+        const R = hw + 12;
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - m.x0) / m.step));
+        const i1 = Math.min(m.nx - 1, Math.ceil((Math.max(ax, bx) + R - m.x0) / m.step));
+        const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - m.z0) / m.step));
+        const j1 = Math.min(m.nz - 1, Math.ceil((Math.max(az, bz) + R - m.z0) / m.step));
+        const vx = bx - ax;
+        const vz = bz - az;
+        const L2 = vx * vx + vz * vz || 1;
+        for (let j = j0; j <= j1; j++) {
+          const z = m.z0 + j * m.step;
+          for (let i = i0; i <= i1; i++) {
+            const x = m.x0 + i * m.step;
+            const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+            const px = ax + t * vx;
+            const pz = az + t * vz;
+            const d = Math.hypot(x - px, z - pz);
+            if (d > R) continue;
+            const idx = j * m.nx + i;
+            if (this.river[idx] > 127) continue; // the river bed stays
+            const lv = levelAt(px, pz);
+            const reach = Math.max(0, d - hw) / SLOPE; // how far the side slope can be from the road level here
+            H[idx] = d <= hw ? lv : Math.max(lv - reach, Math.min(lv + reach, H[idx]));
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Lower the ground to `level` inside a footprint (a rotated rectangle, or a circle when `r` is given), anywhere in the grid.
    * Used under buried structures (tanks, channels, pits) so the ground does not fill them.
    */
