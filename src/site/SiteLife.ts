@@ -62,6 +62,9 @@ interface Car {
   z: number;
   yaw: number;
   wait: number;
+  /** smoothed height and nose-up pitch (the ground under the wheels can step at a road edge) */
+  y: number;
+  pitch: number;
 }
 
 const COLOURS = [0xb8302a, 0xe8e6df, 0x2c4f86, 0x1f1f22, 0x9aa3a8, 0x3b7a45, 0xd2a12b, 0x6b2b2b];
@@ -133,7 +136,7 @@ export class SiteTraffic {
         const dir: 1 | -1 = k % 2 ? -1 : 1;
         this.cars.push({
           id: id++, spec, model, body, road: ri, s: ((k + 0.5) / n) * path.len, dir, v: t.vmax * 0.6, vmax: t.vmax * (0.85 + 0.3 * rand()),
-          lane: this.laneOf(ri), x: 0, z: 0, yaw: 0, wait: 0,
+          lane: this.laneOf(ri), x: 0, z: 0, yaw: 0, wait: 0, y: 0, pitch: 0,
         });
       }
     });
@@ -178,12 +181,16 @@ export class SiteTraffic {
       c.v += Math.max(-6 * dt, Math.min(2 * dt, want - c.v));
       c.wait = Math.max(0, c.wait - dt);
       c.s += c.dir * c.v * dt;
-      // the road end: stop, turn round
-      if (c.s >= path.len || c.s <= 0) {
-        c.s = Math.max(0, Math.min(path.len, c.s));
+      // the road end (a few metres short of it: the end is often a junction): stop and turn round into the other lane. The
+      // lane offset is measured from the travel direction, so it changes sign with `dir`: the car does not jump across, it
+      // eases over while it turns (yaw rate limited)
+      const end = Math.min(6, path.len * 0.1);
+      if (c.s >= path.len - end || c.s <= end) {
+        c.s = Math.max(end, Math.min(path.len - end, c.s));
         c.dir = c.dir === 1 ? -1 : 1;
+        c.lane = -c.lane;
         c.v = 0;
-        c.wait = 2;
+        c.wait = 3.5;
       }
       this.place(c, dt, ox, oz);
     }
@@ -207,15 +214,24 @@ export class SiteTraffic {
     const yaw = Math.atan2(tx, tz);
     let d = yaw - c.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    c.yaw = dt > 0 ? c.yaw + d * Math.min(1, dt * 3) : yaw;
+    // turn rate limited: a slow U-turn at the road end (about 3.5 s for half a turn, while it eases into the other lane),
+    // no snapping round
+    const rate = Math.max(0.9, c.v / 4);
+    c.yaw = dt > 0 ? c.yaw + Math.max(-rate * dt, Math.min(rate * dt, d * Math.min(1, dt * 3))) : yaw;
     const t = this.terrain;
     const wb = c.spec.wheelbaseHalf;
     const sx = Math.sin(c.yaw);
     const sz = Math.cos(c.yaw);
     const hf = t.heightAt(c.x + sx * wb, c.z + sz * wb);
     const hb = t.heightAt(c.x - sx * wb, c.z - sz * wb);
-    const y = (hf + hb) / 2 - groundY(c.spec);
-    this.e.set(-Math.atan2(hf - hb, 2 * wb), c.yaw, 0);
+    const y0 = (hf + hb) / 2 - groundY(c.spec);
+    const p0 = Math.max(-0.18, Math.min(0.18, -Math.atan2(hf - hb, 2 * wb)));
+    // eased: a step in the ground (road edge, drain) tips the car a little, it does not jump
+    const k = dt > 0 ? Math.min(1, dt * 6) : 1;
+    c.y += (y0 - c.y) * k;
+    c.pitch += (p0 - c.pitch) * k;
+    const y = c.y;
+    this.e.set(c.pitch, c.yaw, 0);
     const m = c.model.root;
     m.position.set(c.x, y, c.z);
     m.rotation.copy(this.e);

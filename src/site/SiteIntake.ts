@@ -80,15 +80,11 @@ export function shapeIntakeGround(t: SiteTerrain, civil: IntakeCivil): Pool[] {
     t.dig(inner, Math.min(...b.floor.map((f) => Math.min(f[2], f[3]))) - 0.6);
     pools.push({ ...inner, level: civil.water, floor: b.floor[0][2] });
   }
-  // the channel: dig only the part inside the boundary (towards the tank)
+  // the channel: a closed concrete box from the river to the tank, so the bank ground is cut away inside it over its whole
+  // length (the river water fills it to the floor -2.00; no grass inside the walls)
   const ch = civil.boxes.find((b) => b.id === 'channel');
   if (ch) {
-    const c = Math.cos(ch.yaw);
-    const s = Math.sin(ch.yaw);
-    const u0 = -ch.L / 2 + ch.wall;
-    const u1 = -ch.L / 2 + 3.5; // the inner end is 3.5 m inside the river-side boundary
-    const um = (u0 + u1) / 2;
-    t.dig({ x: ch.x + um * c, z: ch.z - um * s, yaw: ch.yaw, w: u1 - u0, d: ch.W - 2 * ch.wall }, -2.6);
+    t.dig({ x: ch.x, z: ch.z, yaw: ch.yaw, w: ch.L - 0.05, d: ch.W - 2 * ch.wall }, -2.6);
     pools.push({ x: ch.x, z: ch.z, yaw: ch.yaw, w: ch.L - 2 * ch.wall, d: ch.W - 2 * ch.wall, level: civil.water, floor: -2.0 });
   }
   for (const p of pools) t.pools.push(p);

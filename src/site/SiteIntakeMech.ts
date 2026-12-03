@@ -64,6 +64,7 @@ export class SiteIntakeMech {
   private body: ReturnType<PhysicsWorld['world']['createRigidBody']>;
   private scraper = new THREE.Group();
   private scraperYaw = 0;
+  private scraperBody?: ReturnType<PhysicsWorld['world']['createRigidBody']>;
   private turn = 0;
   private scraperSpeed = 1;
   /** visual hooks for the plant control (by tag): f = 0 stopped / shut .. 1 running / open */
@@ -94,6 +95,12 @@ export class SiteIntakeMech {
   update(dt: number): void {
     this.turn = (this.turn + this.scraperSpeed * dt * ((Math.PI * 2) / 120)) % (Math.PI * 2);
     this.scraper.rotation.y = this.scraperYaw + this.turn;
+    // the bridge colliders turn with it (the body keeps its place; the floating origin moves it with everything else)
+    const b = this.scraperBody;
+    if (b) {
+      b.setNextKinematicTranslation(b.translation());
+      b.setNextKinematicRotation(this.yawQ(this.scraperYaw + this.turn));
+    }
   }
 
   // ------------------------------------------------------------------ helpers
@@ -242,67 +249,83 @@ export class SiteIntakeMech {
   }
 
   // ------------------------------------------------------------------ half-bridge scraper (01BS01)
+  /**
+   * Centrally driven half-bridge scraper (KWSP2-AFIL-INT-M-01, section 1-1 on M-02): the walkway bridge spans from the drive
+   * on the central column to the tank wall, where an end carriage wheel runs on the wall top; the scraper frame hangs under
+   * the bridge on that side, down to the floor, blades along its foot. Bridge, frame and blades turn together round the
+   * column (about once in two minutes); only the drive head on the column stays still.
+   */
   private buildScraper(physics: PhysicsWorld): void {
     const tk = this.civil.tank;
     const T = new Frame(tk.x, tk.z, tk.yaw);
     const B = this.B;
     const gl = this.civil.gl;
-    // fixed walkway bridge from the coping to the centre, at right angles to the hopper side
-    const phi = tk.deepPhi + Math.PI / 2;
-    const bx = Math.sin(phi);
-    const bz = Math.cos(phi);
-    const bridgeYaw = Math.atan2(-bz, bx); // Frame +X along (bx, bz)
-    const BF = new Frame(0, 0, 0);
-    BF.m.multiplyMatrices(T.m, new THREE.Matrix4().makeRotationY(bridgeYaw));
-    const deck = gl + 0.6;
-    const L0 = -1.0;
-    const L1 = 7.6;
+    // fixed: drive head (slewing ring, gear motor) on the column top
+    B.box(T.m, 0, gl, 0, 1.4, 0.35, 1.4, 0x3d5a80, false);
+    B.box(T.m, 0.55, gl + 0.05, 0.55, 0.45, 0.3, 0.3, ACTUATOR, false);
+    this.tag('01BS01', 'Centrally driven half-bridge scraper', 'scraper', T.p(0, gl + 1.8, 0), true);
+
+    // turning: built in the tank frame (centre 0, bridge along +X) on a kinematic body that update() turns with the mesh
+    const R = physics.RAPIER;
+    const kin = physics.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(tk.x, 0, tk.z).setRotation(this.yawQ(tk.yaw)));
+    this.scraperBody = kin;
+    const S = new Batch(physics, kin);
+    const I = new THREE.Matrix4();
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const deck = gl + 0.9; // walking level of the bridge (clears the drive head)
+    const L0 = -1.2; // over the drive, past the centre
+    const L1 = 6.95; // end carriage on the wall top (R_IN 6.6 .. R_OUT 7.0)
     const Lc = (L0 + L1) / 2;
     const len = L1 - L0;
-    for (const z of [-0.875, 0.875]) {
-      B.box(BF.m, Lc, deck - 0.5, z, len, 0.5, 0.25, MS); // side girders
-      B.box(BF.m, Lc, deck + 1.0, z, len, 0.05, 0.05, SS, false); // SS railing
-      B.box(BF.m, Lc, deck + 0.5, z, len, 0.04, 0.04, SS, false);
-      for (let x = L0; x <= L1 + 0.01; x += 1.2) B.box(BF.m, x, deck, z, 0.05, 1.0, 0.05, SS, false);
-      B.collider(BF.m, Lc, deck, z, len, 1.0, 0.05); // railing collider
+    for (const z of [-0.8, 0.8]) {
+      S.box(I, Lc, deck - 0.45, z, len, 0.4, 0.18, MS); // side girders
+      S.box(I, Lc, deck + 1.0, z, len, 0.05, 0.05, SS, false); // SS railing
+      S.box(I, Lc, deck + 0.5, z, len, 0.04, 0.04, SS, false);
+      for (let x = L0; x <= L1 + 0.01; x += 1.0) S.box(I, x, deck, z, 0.05, 1.0, 0.05, SS, false);
+      S.collider(I, Lc, deck, z, len, 1.0, 0.05);
     }
-    B.box(BF.m, Lc, deck - 0.05, 0, len, 0.05, 1.5, 0x4a4f55); // grating walkway
-    B.box(BF.m, 6.95, gl, 0, 0.6, deck - 0.5 - gl, 2.0, RCC); // bearing on the coping
-    // drive head on the central column
-    B.box(T.m, 0, gl, 0, 1.3, 0.6, 1.3, 0x3d5a80, false);
-    B.box(T.m, 0.4, gl + 0.6, 0, 0.5, 0.45, 0.45, ACTUATOR, false);
-    this.tag('01BS01', 'Centrally driven half-bridge scraper', 'scraper', T.p(0, deck + 1.2, 0), true);
-    // turning cage and two scraper arms (built in the tank frame, turned by update())
-    const S = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
-    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const cr = 1.3;
-    for (const [x, z] of [[cr, cr], [cr, -cr], [-cr, cr], [-cr, -cr]]) this.rod(v(x, gl - 0.3, z), v(x, -3.9, z), 0.05, MS, 6, S);
-    for (const y of [gl - 0.3, 2.0, -3.9]) {
-      for (const [a, b] of [[[cr, cr], [cr, -cr]], [[cr, -cr], [-cr, -cr]], [[-cr, -cr], [-cr, cr]], [[-cr, cr], [cr, cr]]] as const) this.rod(v(a[0], y, a[1]), v(b[0], y, b[1]), 0.04, MS, 6, S);
+    S.box(I, Lc, deck - 0.05, 0, len, 0.05, 1.45, 0x4a4f55); // grating walkway
+    for (let x = L0 + 0.5; x < L1; x += 1.5) S.box(I, x, deck - 0.45, 0, 0.12, 0.3, 1.6, MS, false); // cross beams
+    // end carriage on the wall top: frame and the wheel (it rolls round the coping)
+    S.box(I, 6.8, gl + 0.05, 0, 0.5, deck - 0.45 - gl - 0.05, 1.8, MS, false);
+    {
+      const w = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 16);
+      w.rotateX(Math.PI / 2);
+      w.translate(6.8, gl + 0.2, 0);
+      S.mesh(w, 0x1f2326);
     }
-    for (const sgn of [1, -1]) {
-      // bottom chord just over the floor (-4.40 at r 2.3 rising to -3.47 at r 6.6), blades under it, ties from the cage top
-      const r0 = cr;
-      const r1 = 6.35;
-      const yAt = (r: number) => -4.34 + ((Math.max(2.3, r) - 2.3) / (6.6 - 2.3)) * (4.44 - 3.52) + 0.12;
-      const p0 = v(sgn * r0, yAt(r0), 0);
-      const p1 = v(sgn * r1, yAt(r1), 0);
-      this.rod(p0, p1, 0.06, MS, 6, S);
-      this.rod(v(sgn * r0, -1.5, 0), v(sgn * r1, yAt(r1) + 0.6, 0), 0.045, MS, 6, S); // top chord
-      for (let r = r0 + 0.6; r < r1; r += 0.8) {
-        this.rod(v(sgn * r, yAt(r), 0), v(sgn * r, -1.5 + ((r - r0) / (r1 - r0)) * (yAt(r1) + 0.6 + 1.5), 0), 0.03, MS, 6, S);
-        // blade: an angled plate (scrapes the settled sand towards the centre)
-        const g = new THREE.BoxGeometry(0.75, 0.3, 0.012);
-        g.rotateY(sgn * 0.5);
-        g.translate(sgn * r, yAt(r) - 0.15, 0);
-        S.mesh(g, SS);
+    // the scraper frame under the bridge, two planes (z +-0.5): posts, top / middle / bottom chords, diagonals
+    const yAt = (r: number) => -4.34 + ((Math.max(2.3, r) - 2.3) / (6.6 - 2.3)) * (4.44 - 3.52) + 0.12; // just over the floor
+    const top = deck - 0.45;
+    const mid = 2.0;
+    const posts = [1.3, 2.6, 3.9, 5.2, 6.3];
+    for (const z of [-0.5, 0.5]) {
+      for (const r of posts) this.rod(v(r, top, z), v(r, yAt(r), z), 0.05, MS, 6, S);
+      this.rod(v(posts[0], mid, z), v(posts[posts.length - 1], mid, z), 0.04, MS, 6, S);
+      this.rod(v(0.9, yAt(0.9), z), v(6.35, yAt(6.35), z), 0.06, MS, 6, S); // bottom chord
+      for (let i = 0; i + 1 < posts.length; i++) {
+        const a = posts[i];
+        const b = posts[i + 1];
+        this.rod(v(a, top, z), v(b, mid, z), 0.03, MS, 6, S);
+        this.rod(v(a, mid, z), v(b, yAt(b), z), 0.03, MS, 6, S);
       }
-      this.rod(v(sgn * cr, gl - 0.3, 0), v(sgn * r1, yAt(r1) + 0.6, 0), 0.025, STEEL, 6, S); // tie rod
+    }
+    for (const r of posts) for (const y of [mid, yAt(r)]) this.rod(v(r, y, -0.5), v(r, y, 0.5), 0.03, MS, 6, S);
+    // blades: angled plates along the foot (they push the settled sand towards the centre hopper)
+    for (let r = 1.1; r < 6.4; r += 0.7) {
+      const g = new THREE.BoxGeometry(0.75, 0.32, 0.012);
+      g.rotateY(0.5);
+      g.translate(r, yAt(r) - 0.16, 0);
+      S.mesh(g, SS);
     }
     S.finish(this.scraper);
     this.scraper.position.set(tk.x, 0, tk.z);
     this.scraperYaw = tk.yaw;
     this.scraper.rotation.y = tk.yaw;
+  }
+
+  private yawQ(yaw: number): { x: number; y: number; z: number; w: number } {
+    return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
   }
 
   // ------------------------------------------------------------------ sludge pit (M-03 section 3-3)

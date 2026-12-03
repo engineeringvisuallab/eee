@@ -1,3 +1,4 @@
+import { GRATINGS } from './WtpGratings';
 import * as THREE from 'three';
 import { Settings } from './SiteSettings';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -142,7 +143,9 @@ export class SiteWtp {
     for (const o of drop) o.removeFromParent();
     // flat faces clipped away (model coordinates, a box per material): the part of every triangle that lies in the box (all
     // three corners within its height range) is cut out exactly, the rest kept, e.g. the cover slab over the open basins
-    for (const c of at.cut ?? []) {
+    // + the holes for the walkway gratings (WtpGratings): the walkway top face (RL +13.80 .. +14.00) cut out under each one
+    const cuts = [...(at.cut ?? []), ...GRATINGS.map(([x0, z0, x1, z1]) => ({ mat: 'cc_color', min: [x0, 7.0, z0] as [number, number, number], max: [x1, 7.2, z1] as [number, number, number] }))];
+    for (const c of cuts) {
       model.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || (m.material as THREE.Material).name !== c.mat) return;

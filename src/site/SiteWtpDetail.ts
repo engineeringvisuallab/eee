@@ -5,6 +5,7 @@ import type { SkyUniforms } from '../water/WaterMaterial';
 import { Batch } from './SiteIntake';
 import type { SiteWtp } from './SiteWtp';
 import { WtpFlow } from './WtpFlow';
+import { GRATINGS, UNDER_WATER } from './WtpGratings';
 
 /**
  * Details on the SketchUp treatment block (all in model coordinates: y = 0 at RL +6.80, x from the filter end to the chemical
@@ -535,6 +536,7 @@ export class SiteWtpDetail {
     const B = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
     this.buildRails(d, f, B);
     this.buildWalkways(d, f, B);
+    this.buildGratings(f, B, sky);
     // moving water from the Parshall flume to the filter inlet channel
     this.flowSim = new WtpFlow(this.local, model, d, sky, this.time);
     // basins (now drawn by WtpFlow with the flow; kept here only if the flow could not be built)
@@ -615,6 +617,60 @@ export class SiteWtpDetail {
     m.castShadow = true;
     m.receiveShadow = true;
     this.local.add(m);
+  }
+
+  /**
+   * SS-304L gratings in the walkway holes (WtpGratings, p140): a frame, 30 x 5 bearing bars at 33 mm and cross bars at 100 mm,
+   * top flush with the walkway; a collider so you walk over them; the channel water under them.
+   */
+  private buildGratings(f: THREE.Matrix4, B: Batch, sky: SkyUniforms): void {
+    const top = 7.12;
+    const parts: THREE.BufferGeometry[] = [];
+    const bar = (cx: number, cz: number, w: number, d: number, h: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(cx, top - h / 2, cz);
+      parts.push(g.toNonIndexed());
+    };
+    for (const [x0, z0, x1, z1] of GRATINGS) {
+      const w = x1 - x0;
+      const d = z1 - z0;
+      const cx = (x0 + x1) / 2;
+      const cz = (z0 + z1) / 2;
+      // frame (angle 40 x 40)
+      bar(cx, z0 + 0.02, w, 0.04, 0.04);
+      bar(cx, z1 - 0.02, w, 0.04, 0.04);
+      bar(x0 + 0.02, cz, 0.04, d, 0.04);
+      bar(x1 - 0.02, cz, 0.04, d, 0.04);
+      // bearing bars along the longer side, cross bars along the other
+      const alongX = w >= d;
+      const span = alongX ? d : w;
+      const len = alongX ? w : d;
+      for (let t = 0.033; t < span - 0.02; t += 0.033) {
+        if (alongX) bar(cx, z0 + t, w - 0.06, 0.005, 0.03);
+        else bar(x0 + t, cz, 0.005, d - 0.06, 0.03);
+      }
+      for (let t = 0.1; t < len - 0.05; t += 0.1) {
+        if (alongX) bar(x0 + t, cz, 0.006, d - 0.06, 0.012);
+        else bar(cx, z0 + t, w - 0.06, 0.006, 0.012);
+      }
+      B.collider(f, cx, top - 0.04, cz, w, 0.04, d);
+    }
+    for (const p of parts) for (const a of Object.keys(p.attributes)) if (a !== 'position' && a !== 'normal') p.deleteAttribute(a);
+    const g = mergeGeometries(parts, false)!;
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.7, roughness: 0.4 }));
+    m.castShadow = true;
+    this.local.add(m);
+    // channel water under the gratings
+    const wm = tankWater(sky, this.time, 0x4f6a60, 0x6a6446, 0.35, 0.9);
+    (wm.uniforms.uFlow.value as THREE.Vector2).set(-0.3, 0);
+    for (const [x0, z0, x1, z1, y] of UNDER_WATER) {
+      const pg = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+      pg.rotateX(-Math.PI / 2);
+      pg.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+      const wmesh = new THREE.Mesh(pg, wm);
+      wmesh.renderOrder = 3;
+      this.local.add(wmesh);
+    }
   }
 
   /** SS-304 hand rail along every line: posts at <= 1.2 m, top rail Ø50 at 900, bottom rail Ø40, Ø25 balusters, base plates. */

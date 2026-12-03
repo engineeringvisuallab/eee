@@ -110,7 +110,7 @@ let shared: THREE.MeshLambertMaterial | null = null;
 const uOrigin = { value: new THREE.Vector2() };
 
 // ---- holes: the ground is not drawn over buried structures (tanks, channels, pits), see SiteTerrain.dig()
-const MAX_HOLES = 24;
+const MAX_HOLES = 48; // WTP, CWR, intake tank / channel / pits ... (24 was full: the intake channel was not cut)
 const uHoleA = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // x, z, cos(yaw), sin(yaw)
 const uHoleB = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // half w, half d, r (> 0 = circle)
 const uHoleN = { value: 0 };
@@ -118,6 +118,7 @@ const uHoleN = { value: 0 };
 /** Set the footprints where the ground is cut away (local metres). */
 export function setSiteHoles(holes: { x: number; z: number; yaw?: number; w?: number; d?: number; r?: number }[]): void {
   uHoleN.value = Math.min(MAX_HOLES, holes.length);
+  if (holes.length > MAX_HOLES) console.warn(`site terrain: ${holes.length} holes, only ${MAX_HOLES} cut in the drawn ground`);
   holes.slice(0, MAX_HOLES).forEach((h, i) => {
     uHoleA.value[i].set(h.x, h.z, Math.cos(h.yaw ?? 0), Math.sin(h.yaw ?? 0));
     uHoleB.value[i].set((h.w ?? 0) / 2, (h.d ?? 0) / 2, h.r ?? 0, 0);
