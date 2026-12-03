@@ -45,6 +45,8 @@ export interface IntakeCivil {
 const RCC = 0xb4b0a6;
 const RCC_DARK = 0x8e8a80;
 const GRATING = 0x4a4f55;
+/** deck slabs over channels: the same concrete, its own mesh so that U (x-ray) can show through it */
+export const DECK = 0xb4b0a7;
 const STEEL = 0xb9bec4;
 const SHEET = 0x55595e;
 
@@ -152,6 +154,7 @@ export class Batch {
       if (!g) continue;
       g.computeVertexNormals();
       const mat = new THREE.MeshLambertMaterial({ color, flatShading: true, side: THREE.DoubleSide });
+      if (color === DECK) mat.userData.ground = true; // U: see into the channels and the reservoir
       const mesh = new THREE.Mesh(g, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -243,12 +246,16 @@ export class SiteIntake {
       const r = b.roof;
       const RW = W + 2 * r.over;
       const gr = r.gratings.map(([a0, a1]) => ({ a0, a1, y0: -1e3, y1: 1e3 }));
-      this.wallPieces(-L / 2, L / 2, r.top - r.t, r.top, gr, (a0, a1, p0, p1) => B.box(f, (a0 + a1) / 2, p0, 0, a1 - a0, p1 - p0, RW, RCC));
+      // the deck slab is see-through with U (x-ray), to look into the channel
+      this.wallPieces(-L / 2, L / 2, r.top - r.t, r.top, gr, (a0, a1, p0, p1) => B.box(f, (a0 + a1) / 2, p0, 0, a1 - a0, p1 - p0, RW, DECK));
+      // gratings: an open steel grid (bearing bars 30 x 5 at 60 mm, cross bars at 300) over the screens, walkable
       for (const g of r.gratings) {
         const a0 = Math.max(-L / 2, g[0]);
         const a1 = Math.min(L / 2, g[1]);
-        B.box(f, (a0 + a1) / 2, r.top - 0.05, 0, a1 - a0, 0.05, RW - 0.02, GRATING);
-        for (let a = a0 + 0.15; a < a1; a += 0.3) B.box(f, a, r.top, 0, 0.03, 0.02, RW - 0.04, 0x2c3034, false);
+        B.collider(f, (a0 + a1) / 2, r.top - 0.05, 0, a1 - a0, 0.05, RW - 0.02);
+        for (const a of [a0 + 0.04, a1 - 0.04]) B.box(f, a, r.top - 0.05, 0, 0.08, 0.05, RW - 0.02, GRATING, false); // frame
+        for (let a = a0 + 0.1; a < a1 - 0.06; a += 0.06) B.box(f, a, r.top - 0.035, 0, 0.006, 0.03, RW - 0.04, GRATING, false);
+        for (let z = -RW / 2 + 0.3; z < RW / 2 - 0.1; z += 0.3) B.box(f, (a0 + a1) / 2, r.top - 0.02, z, a1 - a0 - 0.1, 0.02, 0.006, GRATING, false);
       }
       if (b.railing) {
         for (const z of [-RW / 2 + 0.05, RW / 2 - 0.05]) {

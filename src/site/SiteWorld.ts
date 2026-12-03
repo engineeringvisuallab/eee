@@ -310,6 +310,7 @@ export class SiteWorld {
   private buildTerrainCollider(): void {
     const R = this.physics.RAPIER;
     const m = this.terrain.meta;
+    this.terrain.rebuildCollision();
     const nrows = m.nz - 1;
     const ncols = m.nx - 1;
     // Rapier heightfield: column-major, rows along z, columns along x

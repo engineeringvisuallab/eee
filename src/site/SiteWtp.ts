@@ -487,6 +487,23 @@ export class SiteWtp {
         break;
       }
       case 'shed': {
+        if (s.id === 'warehouse-shade') {
+          // a small cantilever canopy over the warehouse roller shutter: no columns, hung from the warehouse wall (x -w/2)
+          const x0 = -s.w / 2;
+          const D = 3.0;
+          const W = 6.0;
+          const y = 3.5;
+          k.box(x0 + D / 2, y, 0, D, 0.06, W, 0x8d9aa0); // profiled sheet
+          k.box(x0 + D, y - 0.25, 0, 0.08, 0.3, W, 0x6f7a80); // fascia / gutter
+          for (const z of [-W / 2 + 0.2, -W / 6, W / 6, W / 2 - 0.2]) k.box(x0 + D / 2, y - 0.2, z, D, 0.2, 0.1, 0x6f7a80); // cantilever ISMC
+          for (const z of [-W / 2 + 0.2, W / 2 - 0.2]) {
+            // tie rods from the outer end up to the wall, 1.2 m above
+            const n = 8;
+            for (let i = 0; i < n; i++) k.box(x0 + (D * (i + 0.5)) / n, y + (1.2 * (n - i - 0.5)) / n, z, D / n + 0.02, 0.05, 0.05, 0x6f7a80);
+          }
+          labelY = y + 2;
+          break;
+        }
         k.solidBlock(() => {
           for (const x of [-s.w / 2 + 0.2, s.w / 2 - 0.2]) {
             for (const z of [-s.d / 2 + 0.2, 0, s.d / 2 - 0.2]) {

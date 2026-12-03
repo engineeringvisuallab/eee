@@ -323,28 +323,44 @@ export class SiteTerrain {
    * Used under buried structures (tanks, channels, pits) so the ground does not fill them.
    */
   dig(f: Hole, level: number): void {
-    const m = this.meta;
-    if (this.collHeights === this.heights) this.collHeights = new Float32Array(this.heights);
     this.holes.push(f);
-    const H = this.collHeights;
-    const R = f.r ?? Math.hypot(f.w ?? 0, f.d ?? 0) / 2;
-    const c = Math.cos(f.yaw ?? 0);
-    const s = Math.sin(f.yaw ?? 0);
-    const i0 = Math.max(0, Math.floor((f.x - R - m.x0) / m.step));
-    const i1 = Math.min(m.nx - 1, Math.ceil((f.x + R - m.x0) / m.step));
-    const j0 = Math.max(0, Math.floor((f.z - R - m.z0) / m.step));
-    const j1 = Math.min(m.nz - 1, Math.ceil((f.z + R - m.z0) / m.step));
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const dx = m.x0 + i * m.step - f.x;
-        const dz = m.z0 + j * m.step - f.z;
-        let inside: boolean;
-        if (f.r !== undefined) inside = dx * dx + dz * dz <= f.r * f.r;
-        else inside = Math.abs(dx * c - dz * s) <= (f.w ?? 0) / 2 && Math.abs(dx * s + dz * c) <= (f.d ?? 0) / 2;
-        if (inside) H[j * m.nx + i] = Math.min(H[j * m.nx + i], level);
-      }
-    }
+    this.digs.push(level);
+    this.rebuildCollision();
   }
+
+  private digs: number[] = [];
+
+  /**
+   * collHeights = the ground with every hole dug in. Re-made from `heights` each time, so the ground shaping done after a dig (the
+   * intake / WTP pads, roads) is in the collider too (it was not: the intake yard collider stayed 2 .. 7 m under the pad).
+   */
+  rebuildCollision(): void {
+    const m = this.meta;
+    if (!this.holes.length) return;
+    this.collHeights = new Float32Array(this.heights);
+    const H = this.collHeights;
+    this.holes.forEach((f, k) => {
+      const level = this.digs[k];
+      const R = f.r ?? Math.hypot(f.w ?? 0, f.d ?? 0) / 2;
+      const c = Math.cos(f.yaw ?? 0);
+      const s = Math.sin(f.yaw ?? 0);
+      const i0 = Math.max(0, Math.floor((f.x - R - m.x0) / m.step));
+      const i1 = Math.min(m.nx - 1, Math.ceil((f.x + R - m.x0) / m.step));
+      const j0 = Math.max(0, Math.floor((f.z - R - m.z0) / m.step));
+      const j1 = Math.min(m.nz - 1, Math.ceil((f.z + R - m.z0) / m.step));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const dx = m.x0 + i * m.step - f.x;
+          const dz = m.z0 + j * m.step - f.z;
+          let inside: boolean;
+          if (f.r !== undefined) inside = dx * dx + dz * dz <= f.r * f.r;
+          else inside = Math.abs(dx * c - dz * s) <= (f.w ?? 0) / 2 && Math.abs(dx * s + dz * c) <= (f.d ?? 0) / 2;
+          if (inside) H[j * m.nx + i] = Math.min(H[j * m.nx + i], level);
+        }
+      }
+    });
+  }
+
 
   inside(x: number, z: number, margin = 0): boolean {
     return x >= this.x0 + margin && x <= this.x1 - margin && z >= this.z0 + margin && z <= this.z1 - margin;

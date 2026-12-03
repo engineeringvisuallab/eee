@@ -460,7 +460,7 @@ export class SiteEngine {
           const vs = [h0.face.a, h0.face.b, h0.face.c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(h0.object.matrixWorld)).map((v) => this.origin.toWorld(v, new THREE.Vector3()));
           console.log('PICKFACE ' + vs.map((v) => v.toArray().map((a) => a.toFixed(1)).join(',')).join(' / ') + ' parentChildren=' + h0.object.parent!.children.map((c) => c.name || c.type).join(','));
         }
-        console.log('PICK ' + xz + ' ' + hits.map((h) => { const n: string[] = []; let q: THREE.Object3D | null = h.object; while (q) { n.push(q.name || q.type); q = q.parent; } return h.point.y.toFixed(2) + ':' + n.slice(0, 6).join('<') + '[' + (() => { const b = new THREE.Box3().setFromObject(h.object); return [b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y].map((v) => v.toFixed(1)).join(','); })() + ']' + ':' + ((h.object as THREE.Mesh).material as THREE.Material).name; }).join(' | '));
+        console.log('PICK ' + xz + ' h=' + this.terrain.heightAt(x, z).toFixed(2) + ' v=' + this.terrain.visualAt(x, z).toFixed(2) + ' c=' + (this.terrain as unknown as { interp(a: Float32Array, x: number, z: number): number }).interp(this.terrain.collHeights, x, z).toFixed(2) + ' ' + hits.map((h) => { const n: string[] = []; let q: THREE.Object3D | null = h.object; while (q) { n.push(q.name || q.type); q = q.parent; } return h.point.y.toFixed(2) + ':' + n.slice(0, 6).join('<') + '[' + (() => { const b = new THREE.Box3().setFromObject(h.object); return [b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y].map((v) => v.toFixed(1)).join(','); })() + ']' + ':' + ((h.object as THREE.Mesh).material as THREE.Material).name; }).join(' | '));
       }
     }
     if (PERF && this.time.elapsed - this.perfT > 3) {
