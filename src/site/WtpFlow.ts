@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COLLECT_DROP, LAUNDERS, LAUNDER_WATER, NOTCH_BOTTOM } from './WtpSettlers';
 import type { SkyUniforms } from '../water/WaterMaterial';
 import type { WtpDetailData } from './SiteWtpDetail';
 
@@ -203,6 +204,21 @@ export class WtpFlow {
       add(withFlow(g, (x) => [-1.4, 0, smooth(48.6, 48.0, x) * smooth(46.9, 47.5, x) + 0.15, 0]), fm);
       m.visible = false;
     }
+    // ---- inlet chamber of the flume (behind the two flumes): the two raw water pipes come in through the back wall
+    // (x 51.7, z -17.75 / -15.05, PLAN OF PARSHALL FLUME): boiling at the pipe mouths, then over the step into the flumes
+    {
+      const g = new THREE.PlaneGeometry(1.7, 3.3, 34, 66);
+      g.rotateX(-Math.PI / 2);
+      g.translate(50.85, 7.06, -16.4);
+      add(
+        withFlow(g, (x, z) => {
+          const boil = Math.max(...[-17.75, -15.05].map((zp) => Math.exp(-((x - 51.6) ** 2 + (z - zp) ** 2) / 0.18)));
+          const toMid = z < -16.4 ? 0.35 : -0.35; // spreads from the corners towards the two flume mouths
+          return [-0.5 - boil * 0.4, toMid * (1 - boil), 0.25 + boil * 1.2, 0];
+        }),
+        fm,
+      );
+    }
     // ---- flocculators
     const floc = d.basins.filter((b) => b.kind === 'floc');
     const caps = d.caps ?? [];
@@ -248,15 +264,25 @@ export class WtpFlow {
     for (const bs of d.basins) {
       const [x0, z0, x1, z1] = bs.r;
       if (bs.kind === 'sed') {
-        const toL = (z0 + z1) / 2 < -16.4 ? 1 : -1; // towards the launder side (the middle)
-        add(
-          surface(x0, z0, x1, z1, bs.y, 0.5, (x) => {
-            const k = (x - x0) / (x1 - x0); // 1 at the inlet end, 0 at the filter end
-            return [-0.06, toL * 0.03 * (1 - k), 0, Math.max(0, k * k)];
-          }),
-          smat,
-        );
-      } else if (bs.kind === 'clear') add(surface(x0, z0, x1, z1, bs.y, 0.5, () => [-0.45, 0, 0.02, 0]), lmat);
+        const toL = (z0 + z1) / 2 < -16.4 ? 1 : -1; // towards the collection channel (the middle)
+        // the basin surface just over the V-notch bottoms, in strips between the launders (the launders are not full)
+        const cuts = LAUNDERS.map(([cx, w]) => [cx - w / 2 - 0.03, cx + w / 2 + 0.03]).sort((a, b) => a[0] - b[0]);
+        let xa = x0;
+        for (const [la, lb] of [...cuts, [x1, x1]]) {
+          if (la - xa > 0.01) {
+            add(
+              surface(xa, z0, Math.min(la, x1), z1, NOTCH_BOTTOM + 0.03, 0.5, (x) => {
+                const k = (x - x0) / (x1 - x0); // 1 at the inlet end, 0 at the filter end
+                return [-0.04, toL * 0.02 * (1 - k), 0, Math.max(0, k * k) * 0.6];
+              }),
+              smat,
+            );
+          }
+          xa = Math.max(xa, lb);
+        }
+        // in the launders: lower, quick, towards the collection channel
+        for (const [cx, w] of LAUNDERS) add(surface(cx - w / 2, z0 + 0.05, cx + w / 2, z1 - 0.05, LAUNDER_WATER, 0.5, () => [0, toL * 0.5, 0.15, 0]), lmat);
+      } else if (bs.kind === 'clear') add(surface(x0, z0, x1, z1, bs.y - COLLECT_DROP, 0.5, () => [-0.45, 0, 0.1, 0]), lmat);
     }
     // ---- the filter inlet channel along the filter block, from the launders out to both rows
     add(

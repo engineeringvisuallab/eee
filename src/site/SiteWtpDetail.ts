@@ -6,6 +6,7 @@ import { Batch } from './SiteIntake';
 import type { SiteWtp } from './SiteWtp';
 import { WtpFlow } from './WtpFlow';
 import { GRATINGS, UNDER_WATER } from './WtpGratings';
+import { buildSettlers } from './WtpSettlers';
 
 /**
  * Details on the SketchUp treatment block (all in model coordinates: y = 0 at RL +6.80, x from the filter end to the chemical
@@ -537,6 +538,8 @@ export class SiteWtpDetail {
     this.buildRails(d, f, B);
     this.buildWalkways(d, f, B);
     this.buildGratings(f, B, sky);
+    // plate settlers and V-notch launders in the sedimentation basins (SED-C-01 / C-02)
+    this.local.add(buildSettlers(d.basins.filter((b) => b.kind === 'sed').map((b) => ({ z0: b.r[1], z1: b.r[3] }))));
     // moving water from the Parshall flume to the filter inlet channel
     this.flowSim = new WtpFlow(this.local, model, d, sky, this.time);
     // basins (now drawn by WtpFlow with the flow; kept here only if the flow could not be built)
