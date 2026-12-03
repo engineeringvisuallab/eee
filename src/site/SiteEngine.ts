@@ -31,6 +31,8 @@ import { SitePipes, type PipesData } from './SitePipes';
 import { SiteWtpDetail, type WtpDetailData } from './SiteWtpDetail';
 import { SiteAdmin, type AdminData } from './SiteAdmin';
 import { SiteWarehouse } from './SiteWarehouse';
+import { SiteChemical } from './SiteChemical';
+import { SiteLights } from './SiteLights';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
@@ -73,6 +75,8 @@ export class SiteEngine {
   private wtpDetail?: SiteWtpDetail;
   private admin?: SiteAdmin;
   private warehouse?: SiteWarehouse;
+  private chemical?: SiteChemical;
+  private lights!: SiteLights;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
   private lifeP = new THREE.Vector3();
@@ -84,7 +88,7 @@ export class SiteEngine {
     const base = import.meta.env.BASE_URL + 'site/';
     progress(0.15, 'Loading physics and DEM…');
     const bus = new EventBus<EngineEvents>();
-    const [physics, data, layout, plan, intake, pipes, wtpDetail, admin] = await Promise.all([
+    const [physics, data, layout, plan, intake, pipes, wtpDetail, admin, street] = await Promise.all([
       PhysicsWorld.create(bus),
       loadSiteData(base),
       fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
@@ -93,6 +97,7 @@ export class SiteEngine {
       fetch(base + 'pipes.json').then((r) => r.json() as Promise<PipesData>),
       fetch(base + 'wtp_detail.json').then((r) => r.json() as Promise<WtpDetailData>).catch(() => undefined),
       fetch(base + 'admin.json').then((r) => r.json() as Promise<AdminData>).catch(() => undefined),
+      fetch(base + 'streetlights.json').then((r) => r.json() as Promise<{ poles: [number, number, number][]; height: number }>).catch(() => undefined),
     ]);
     // without admin.json the simple admin block of the plan is drawn
     if (!admin) plan.detailed = (plan.detailed ?? []).filter((id) => id !== 'admin');
@@ -143,7 +148,7 @@ export class SiteEngine {
     let nx = ez / el, nz = -ex / el;
     if (polyDistance(plan.boundary, g.x[0] + nx * 5, g.x[1] + nz * 5) < 0) { nx = -nx; nz = -nz; }
     START = { x: g.x[0] + nx * 16, z: g.x[1] + nz * 16 };
-    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools, pipes, wtpDetail, admin);
+    return new SiteEngine(container, bus, physics, terrain, layout, base, plan, { nx, nz }, model, intake, intakePools, pipes, wtpDetail, admin, street);
   }
 
   private constructor(
@@ -161,6 +166,7 @@ export class SiteEngine {
     pipes?: PipesData,
     wtpDetail?: WtpDetailData,
     admin?: AdminData,
+    street?: { poles: [number, number, number][]; height: number },
   ) {
     this.bus = bus;
     const t = terrain;
@@ -194,6 +200,12 @@ export class SiteEngine {
     if (model && wtpDetail) {
       this.wtpDetail = new SiteWtpDetail(model, wtpDetail, physics, this.wtp, this.env.skyUniforms);
       this.wtp.root.add(this.wtpDetail.root);
+    }
+    // chemical / chlorine room equipment (CF-M-01/02, CS-M-01/02) in the SketchUp block, Water ATM (WA-M-01)
+    if (model) {
+      const atm = plan.detailed?.includes('water-atm') ? plan.structures.find((s) => s.id === 'water-atm') : undefined;
+      this.chemical = new SiteChemical(model, physics, this.wtp, atm, plan.pad);
+      this.wtp.root.add(this.chemical.root);
     }
     // warehouse (KWSP2-AFI-WTP-WAR-A-01, S-01 .. S-09)
     const whRect = plan.structures.find((s) => s.id === 'warehouse');
@@ -249,6 +261,13 @@ export class SiteEngine {
     }
     // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
     if (pipes) root.add(new SitePipes(pipes, terrain, physics, this.wtp).root);
+    // electrical: lights, fans and switch boards of the buildings, street light poles (L at a switch board)
+    this.lights = new SiteLights(physics);
+    this.admin?.wire(this.lights);
+    this.chemical?.wire(this.lights);
+    for (const [x, z, yaw] of street?.poles ?? []) this.lights.pole(x, z, yaw, terrain, street!.height);
+    this.lights.finish();
+    root.add(this.lights.root);
 
     const terrainApi = terrain as unknown as TerrainGenerator;
     const terrainPhysics = { hasColliderAt: () => true } as unknown as TerrainPhysics;
@@ -391,6 +410,9 @@ export class SiteEngine {
     this.intake?.updateGates(dt, near);
     this.admin?.update(dt, near, this.time.elapsed);
     this.warehouse?.update(dt, near);
+    this.chemical?.update(dt);
+    const lm = this.lights.update(dt, near[0], this.env.lampOn, !this.driving && inp.wasPressed('KeyL'));
+    if (lm) this.hud.toast(lm, 2500);
     this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);

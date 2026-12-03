@@ -216,5 +216,70 @@ out = dict(
         second=dict(wc=[[10.60, 0.95, 0], [11.75, 0.95, 0], [11.80, 3.30, 270]], basin=[[10.40, 2.10, 90], [12.10, 2.10, 270], [11.10, 3.50, 90]]),
     ),
 )
+
+
+def electrical():
+    """Lighting layouts KWSP2-AWTR-AB-AE-01/03/07 (PDF p235 / p238 / p241, lights.json from extract_lights.py): tube lights
+    and ceiling fans under the slab, switch boards and wall lights on the nearest wall face (with the way they face), and each
+    fitting on the switch board of its room (the nearest board that is not behind a wall)."""
+    L = json.load(open(__file__.rsplit('/', 1)[0] + '/lights.json'))
+    res = {}
+    for f, d in L.items():
+        walls = floors[f]['walls']
+
+        def snap(x, y):
+            best = None
+            for r in walls:
+                dx = max(r[0] - x, 0, x - r[2])
+                dy = max(r[1] - y, 0, y - r[3])
+                dd = (dx * dx + dy * dy) ** 0.5
+                if best is None or dd < best[0]:
+                    best = (dd, r)
+            r = best[1]
+            if r[2] - r[0] < r[3] - r[1]:  # a wall along y: on its east or west face
+                e = x > (r[0] + r[2]) / 2
+                return [r[2] if e else r[0], min(max(y, r[1] + 0.1), r[3] - 0.1), 1 if e else -1, 0]
+            n = y > (r[1] + r[3]) / 2
+            return [min(max(x, r[0] + 0.1), r[2] - 0.1), r[3] if n else r[1], 0, 1 if n else -1]
+
+        def crosses(a, b):
+            # does the segment a-b pass through a wall (sampled every 5 cm, the ends excepted)?
+            n = max(2, int(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5 / 0.05))
+            for i in range(2, n - 1):
+                t = i / n
+                x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+                if any(r[0] < x < r[2] and r[1] < y < r[3] for r in walls):
+                    return True
+            return False
+
+        sbs = [[*snap(x, y), name] for x, y, name in d['switches'] if name.startswith('SB')]
+        db = [[*snap(x, y), name] for x, y, name in d['switches'] if name.startswith('DB')]
+
+        def board(x, y):
+            p = (x, y)
+            order = sorted(range(len(sbs)), key=lambda i: (sbs[i][0] - x) ** 2 + (sbs[i][1] - y) ** 2)
+            for i in order:
+                s = sbs[i]
+                if not crosses(p, (s[0] + s[2] * 0.1, s[1] + s[3] * 0.1)):
+                    return i
+            return order[0]
+
+        BX0, BY0, BX1, BY1 = -0.225, -0.225, 17.55, 11.35
+        wl = []
+        for x, y in d['lights']:
+            q = snap(x, y)
+            out_ = not (BX0 < x < BX1 and BY0 < y < BY1)
+            wl.append([round(q[0], 3), round(q[1], 3), q[2], q[3], -1 if out_ else board(q[0] + q[2] * 0.2, q[1] + q[3] * 0.2)])
+        res[f] = dict(
+            boards=[[round(s[0], 3), round(s[1], 3), s[2], s[3], s[4]] for s in sbs],
+            db=[[round(s[0], 3), round(s[1], 3), s[2], s[3], s[4]] for s in db],
+            tubes=[[x, y, a, board(x, y)] for x, y, a in d['tubes']],
+            fans=[[x, y, board(x, y)] for x, y in d['fans']],
+            wall=wl,
+        )
+    return res
+
+
+out['electrical'] = electrical()
 json.dump(out, open(OUT + '/admin.json', 'w'), indent=1)
 print('admin.json:', {k: (len(v['walls']), len(v['openings'])) for k, v in floors.items()})

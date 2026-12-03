@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Batch } from './SiteIntake';
 import type { SiteWtp, WtpStructure } from './SiteWtp';
+import type { SiteLights } from './SiteLights';
 import { ScadaScreens } from './ScadaScreens';
 
 /**
@@ -66,6 +67,11 @@ export interface AdminData {
     };
   };
   fittings: Record<'ground' | 'first' | 'second', { wc: [number, number, number][]; basin: [number, number, number][] }>;
+  /** lighting layouts AE-01/03/07: boards / DB [x, y, nx, ny, name], tubes [x, y, axis, board], fans [x, y, board], wall lights [x, y, nx, ny, board or -1 outdoor] */
+  electrical?: Record<
+    'ground' | 'first' | 'second',
+    { boards: [number, number, number, number, string][]; db: [number, number, number, number, string][]; tubes: [number, number, 'x' | 'y', number][]; fans: [number, number, number][]; wall: [number, number, number, number, number][] }
+  >;
 }
 
 const PLASTER = 0xe8e2d2;
@@ -567,6 +573,33 @@ export class SiteAdmin {
       m.position.copy(p);
       m.quaternion.copy(q);
       this.root.add(m);
+    }
+  }
+
+  // ------------------------------------------------------------------ electrical (AE-01 / 03 / 07)
+  /** Tube lights, fans, wall lights and switch boards of the three floors on the lighting circuits (one per switch board). */
+  wire(net: SiteLights): void {
+    const e = this.d.electrical;
+    if (!e) return;
+    const T = this.d.slab;
+    const short = { ground: 'GF', first: '1F', second: '2F' } as const;
+    for (const k of ['ground', 'first', 'second'] as const) {
+      const fl = e[k];
+      const lv = this.d.levels[k];
+      const ceil = lv + FLOOR_H - T;
+      const X = (x: number) => x - this.cx;
+      const Z = (y: number) => -(y - this.cy);
+      const room = (b: number) => (this.d.floors[k].rooms.find((r) => Math.hypot(r[1] - fl.boards[b][0], r[2] - fl.boards[b][1]) < 4)?.[0] ?? '');
+      const ids = fl.boards.map((b, i) => {
+        const c = net.circuit(`Admin ${short[k]} ${b[4]}${room(i) ? ' · ' + room(i) : ''}`, null);
+        net.circuits[c].pos = net.board(this.f, X(b[0]), lv + 1.35, Z(b[1]), b[2], -b[3], c);
+        return c;
+      });
+      // distribution boards: a steel box, no switching here
+      for (const b of fl.db) net.box(this.f, X(b[0]) + b[2] * 0.08, lv + 1.2, Z(b[1]) - b[3] * 0.08, b[2] ? 0.16 : 0.5, 0.7, b[3] ? 0.16 : 0.5, 0x7d858c);
+      for (const [x, y, a, b] of fl.tubes) net.tube(this.f, X(x), ceil, Z(y), a === 'x' ? 'x' : 'z', ids[b] ?? net.photocell);
+      for (const [x, y, b] of fl.fans) net.fan(this.f, X(x), ceil, Z(y), ids[b] ?? net.photocell);
+      for (const [x, y, nx, ny, b] of fl.wall) net.bulkhead(this.f, X(x), b < 0 ? lv + 2.6 : lv + 2.3, Z(y), nx, -ny, b < 0 ? net.photocell : ids[b]);
     }
   }
 
