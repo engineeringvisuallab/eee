@@ -198,6 +198,19 @@ export class SiteTerrain {
 
   /** Still water bodies above the river level (the IPR, the open tanks): a rotated rectangle and its water level. */
   readonly pools: Pool[] = [];
+  /** Dug, covered structures below the river level (the clear water reservoir and its pump room): never river water. */
+  readonly dry: { x: number; z: number; yaw: number; w: number; d: number }[] = [];
+
+  isDry(x: number, z: number): boolean {
+    for (const p of this.dry) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const c = Math.cos(p.yaw);
+      const s = Math.sin(p.yaw);
+      if (Math.abs(dx * c - dz * s) <= p.w / 2 && Math.abs(dx * s + dz * c) <= p.d / 2) return true;
+    }
+    return false;
+  }
 
   poolAt(x: number, z: number): Pool | null {
     for (const p of this.pools) {
@@ -223,7 +236,7 @@ export class SiteTerrain {
       out.fz = 0;
       return;
     }
-    const wet = out.h < this.water;
+    const wet = out.h < this.water && !(this.dry.length && this.isDry(x, z));
     out.water = wet ? this.water : NaN;
     out.fx = wet ? RIVER_FLOW.x : 0;
     out.fz = wet ? RIVER_FLOW.z : 0;

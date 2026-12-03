@@ -134,7 +134,8 @@ export class Batch {
   mesh(geo: THREE.BufferGeometry, color: number): void {
     const g = geo.index ? geo.toNonIndexed() : geo;
     g.deleteAttribute('uv');
-    g.deleteAttribute('normal');
+    // keep the normals: round parts (pipes, pumps, valves, tanks) are shaded smooth; a shape without normals gets flat ones
+    if (!g.attributes.normal) g.computeVertexNormals();
     if (!this.geos.has(color)) this.geos.set(color, []);
     this.geos.get(color)!.push(g);
   }
@@ -143,13 +144,14 @@ export class Batch {
     for (const [color, list] of this.geos) {
       const flat = list.map((g) => {
         const n = g.index ? g.toNonIndexed() : g;
-        for (const a of Object.keys(n.attributes)) if (a !== 'position') n.deleteAttribute(a);
+        if (!n.attributes.normal) n.computeVertexNormals();
+        for (const a of Object.keys(n.attributes)) if (a !== 'position' && a !== 'normal') n.deleteAttribute(a);
         return n;
       });
       const g = mergeGeometries(flat, false);
       if (!g) continue;
-      g.computeVertexNormals();
-      const mat = new THREE.MeshLambertMaterial({ color, flatShading: true, side: THREE.DoubleSide });
+      // per-vertex normals from the parts themselves: flat faces stay flat (box normals), curved faces are smooth
+      const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
       if (color === DECK) mat.userData.ground = true; // U: see into the channels and the reservoir
       const mesh = new THREE.Mesh(g, mat);
       mesh.castShadow = true;

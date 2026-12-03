@@ -77,13 +77,13 @@ export class SiteChemical {
       const b = new THREE.Vector3(...pts[i + 1]);
       const L = a.distanceTo(b);
       if (L < 1e-3) continue;
-      const g = new THREE.CylinderGeometry(r, r, L, 8, 1, true);
+      const g = new THREE.CylinderGeometry(r, r, L, 16, 1, true);
       g.translate(0, L / 2, 0);
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
       g.translate(a.x, a.y, a.z);
       this.B.mesh(g.applyMatrix4(f), color);
       if (i > 0) {
-        const s = new THREE.SphereGeometry(r * 1.15, 8, 6);
+        const s = new THREE.SphereGeometry(r * 1.15, 16, 12);
         s.translate(a.x, a.y, a.z);
         this.B.mesh(s.applyMatrix4(f), color);
       }
@@ -101,8 +101,8 @@ export class SiteChemical {
 
   /** A part that turns (mixer shaft and coupling): its own mesh, turned in update(). */
   private spinner(f: THREE.Matrix4, x: number, y: number, z: number, r: number, h: number, color: number): void {
-    const g = new THREE.CylinderGeometry(r, r, h, 6);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, flatShading: true }));
+    const g = new THREE.CylinderGeometry(r, r, h, 12);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color }));
     const p = new THREE.Vector3(x, y + h / 2, z).applyMatrix4(f);
     m.position.copy(p);
     m.quaternion.setFromRotationMatrix(f);
@@ -147,7 +147,7 @@ export class SiteChemical {
       this.box(f, PX - 0.18, 0.15, z - 0.12, PX + 0.08, 0.42, z + 0.12, PUMP); // drive housing
       this.cyl(f, PX + 0.15, z, 0.18, 0.4, 0.09, 0x1e2b38, 12); // diaphragm head
       this.cyl(f, PX - 0.05, z, 0.42, 0.62, 0.08, MOTOR, 12); // motor
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshLambertMaterial({ color: 0xd8d8d8 }));
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshLambertMaterial({ color: 0xd8d8d8 }));
       head.position.copy(new THREE.Vector3(PX + 0.26, 0.29, z).applyMatrix4(f));
       this.root.add(head);
       this.pulse.push(head);

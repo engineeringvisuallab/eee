@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bentPipe } from './pipeGeo';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SiteTerrain } from './SiteTerrain';
 import type { SiteWtp } from './SiteWtp';
@@ -104,9 +105,8 @@ export class SitePipes {
     this.paths.set(l.id, pts);
     const r = l.od / 2;
     const col = COLOUR[l.material];
-    for (let i = 1; i < pts.length; i++) this.rod(pts[i - 1], pts[i], r, col);
-    // joints: a ball at every bend so the pieces meet without gaps
-    for (let i = 1; i < pts.length - 1; i++) this.batch.mesh(new THREE.SphereGeometry(r, 12, 8).translate(pts[i].x, pts[i].y, pts[i].z), col);
+    // straight lengths and long-radius elbows at the bends
+    for (const g of bentPipe(pts, r, 24)) this.batch.mesh(g, col);
   }
 
   /** Nearest point of a line to (x, z) and the pipe direction there. */
@@ -166,10 +166,10 @@ export class SitePipes {
       for (const x of [-0.16, 0.16]) this.rod(at(x - 0.02, y, 0), at(x + 0.02, y, 0), r + 0.14, VALVE, 18);
       B.box(f, 0, y + r + 0.1, 0, 0.35, 0.3, 0.3, VALVE, false); // gearbox
       this.rod(at(0, y + r + 0.4, 0), at(0, top - 0.45, 0), 0.03, 0xb9bec4, 6); // extension spindle
-      this.batch.mesh(new THREE.TorusGeometry(0.2, 0.022, 6, 16).rotateX(Math.PI / 2).applyMatrix4(new THREE.Matrix4().makeTranslation(0, top - 0.45, 0)).applyMatrix4(f), WHEEL);
+      this.batch.mesh(new THREE.TorusGeometry(0.2, 0.022, 12, 32).rotateX(Math.PI / 2).applyMatrix4(new THREE.Matrix4().makeTranslation(0, top - 0.45, 0)).applyMatrix4(f), WHEEL);
     } else if (v.kind === 'av') {
       this.rod(at(0, y + r, 0), at(0, y + r + 0.5, 0), 0.06, VALVE, 10);
-      this.batch.mesh(new THREE.SphereGeometry(0.16, 12, 8).translate(0, y + r + 0.65, 0).applyMatrix4(f), VALVE);
+      this.batch.mesh(new THREE.SphereGeometry(0.16, 24, 16).translate(0, y + r + 0.65, 0).applyMatrix4(f), VALVE);
       this.rod(at(0, y + r + 0.8, 0), at(0, y + r + 0.95, 0), 0.04, 0xb9bec4, 8);
     } else {
       // wash out: a DN200 branch down and sideways to the drain, with its valve

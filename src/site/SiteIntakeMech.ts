@@ -117,7 +117,7 @@ export class SiteIntakeMech {
   /** Pipe through points with a ball at every bend. */
   private pipe(pts: V3[], r: number, color: number): void {
     for (let i = 1; i < pts.length; i++) this.rod(pts[i - 1], pts[i], r, color);
-    for (let i = 1; i < pts.length - 1; i++) this.B.mesh(new THREE.SphereGeometry(r, 14, 10).translate(pts[i].x, pts[i].y, pts[i].z), color);
+    for (let i = 1; i < pts.length - 1; i++) this.B.mesh(new THREE.SphereGeometry(r, 28, 20).translate(pts[i].x, pts[i].y, pts[i].z), color);
   }
 
   /** A flange pair / valve body ring on a pipe a -> b at fraction f. */
@@ -128,7 +128,7 @@ export class SiteIntakeMech {
   }
 
   private wheel(c: V3, r: number, flat = true): void {
-    const g = new THREE.TorusGeometry(r, r * 0.11, 6, 16);
+    const g = new THREE.TorusGeometry(r, r * 0.11, 12, 32);
     if (flat) g.rotateX(Math.PI / 2);
     this.B.mesh(g.translate(c.x, c.y, c.z), WHEEL);
   }
@@ -245,7 +245,7 @@ export class SiteIntakeMech {
     const fx = Math.abs(ex) / (res.L / 2) > Math.abs(ez) / (res.W / 2);
     const entry = fx ? R.p(Math.sign(ex) * (res.L / 2 - res.wall - 0.2), -1.3, Math.max(-res.W / 2 + 1, Math.min(res.W / 2 - 1, ez))) : R.p(Math.max(-res.L / 2 + 1, Math.min(res.L / 2 - 1, ex)), -1.3, Math.sign(ez) * (res.W / 2 - res.wall - 0.2));
     this.pipe([a, entry], 0.415, DI);
-    this.B.mesh(new THREE.TorusGeometry(0.43, 0.06, 6, 20).rotateY(Math.atan2(entry.x - a.x, entry.z - a.z)).translate(a.x, a.y, a.z), DI);
+    this.B.mesh(new THREE.TorusGeometry(0.43, 0.06, 12, 32).rotateY(Math.atan2(entry.x - a.x, entry.z - a.z)).translate(a.x, a.y, a.z), DI);
   }
 
   // ------------------------------------------------------------------ half-bridge scraper (01BS01)
@@ -289,7 +289,7 @@ export class SiteIntakeMech {
     // end carriage on the wall top: frame and the wheel (it rolls round the coping)
     S.box(I, 6.8, gl + 0.05, 0, 0.5, deck - 0.45 - gl - 0.05, 1.8, MS, false);
     {
-      const w = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 16);
+      const w = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 32);
       w.rotateX(Math.PI / 2);
       w.translate(6.8, gl + 0.2, 0);
       S.mesh(w, 0x1f2326);
@@ -345,8 +345,8 @@ export class SiteIntakeMech {
     this.pipe([T.p(dx * 1.4, -6.6, dz * 1.4), wallPt(-8.6, 0.4), P.p((px / pl) * (inner - 0.2) + (pz / pl) * 0.4, -8.6, (pz / pl) * (inner - 0.2) - (px / pl) * 0.4)], 0.165, DI);
     // submersible sand pump on the pit floor, SS DN80 discharge up under the grating and away to the river
     const pump = P.p(-0.35, floor, -0.35);
-    this.B.mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.75, 14).translate(pump.x, floor + 0.375, pump.z), PUMP);
-    this.B.mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.25, 14).translate(pump.x, floor + 0.875, pump.z), PUMP);
+    this.B.mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.75, 28).translate(pump.x, floor + 0.375, pump.z), PUMP);
+    this.B.mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.25, 28).translate(pump.x, floor + 0.875, pump.z), PUMP);
     this.tag('01SP01', 'Submersible sand pump 30 m3/h', 'pump', pump.clone().setY(floor + 1.0));
     const ch = this.civil.boxes.find((b) => b.id === 'channel')!;
     const C = new Frame(ch.x, ch.z, ch.yaw);
@@ -383,8 +383,8 @@ export class SiteIntakeMech {
       // pump on its duckfoot bend, guide rails to the floor slab
       B.box(R.m, RX, sump, z, 0.6, 0.35, 0.6, MS, false);
       const pc = R.p(RX - 0.65, sump, z);
-      this.B.mesh(new THREE.CylinderGeometry(0.34, 0.38, 1.0, 16).translate(pc.x, sump + 0.75, pc.z), PUMP);
-      this.B.mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.45, 16).translate(pc.x, sump + 1.47, pc.z), PUMP);
+      this.B.mesh(new THREE.CylinderGeometry(0.34, 0.38, 1.0, 32).translate(pc.x, sump + 0.75, pc.z), PUMP);
+      this.B.mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.45, 32).translate(pc.x, sump + 1.47, pc.z), PUMP);
       this.rod(R.p(RX - 0.35, sump + 0.55, z), R.p(RX, sump + 0.55, z), 0.15, PUMP);
       for (const dz of [-0.2, 0.2]) this.rod(R.p(RX - 0.35, sump + 0.35, z + dz), R.p(RX - 0.35, res.roof!.top, z + dz), 0.025, STEEL, 6);
       this.tag(`01RP0${n}`, 'Submersible pump 660 m3/h x 27 m', 'pump', pc.clone().setY(sump + 1.7), false);
@@ -402,7 +402,7 @@ export class SiteIntakeMech {
       B.box(R.m, RX + 0.45 * (HX - RX), Y - 0.25, z, 0.55, 0.5, 0.42, VALVE, false);
       this.rod(cv.clone().add(new THREE.Vector3(0, 0.25, 0)), R.p(RX + 0.45 * (HX - RX) + 0.45, Y + 0.45, z + 0.25), 0.02, MS, 6);
       const wt = R.p(RX + 0.45 * (HX - RX) + 0.45, Y + 0.45, z + 0.25);
-      this.B.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 10).rotateX(Math.PI / 2).translate(wt.x, wt.y, wt.z), MS);
+      this.B.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 20).rotateX(Math.PI / 2).translate(wt.x, wt.y, wt.z), MS);
       this.tag(`01CV0${n}`, 'Swing check valve DN300', 'valve', cv);
       // motorized butterfly valve (01MV): wafer body, gearbox and actuator on top
       const mv = along(0.68);
@@ -413,7 +413,7 @@ export class SiteIntakeMech {
       // pressure gauge (01PG)
       const pg = along(0.86);
       this.rod(pg, pg.clone().add(new THREE.Vector3(0, r3 + 0.25, 0)), 0.012, STEEL, 6);
-      this.B.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 14).rotateX(Math.PI / 2).rotateY(res.yaw).translate(pg.x, pg.y + r3 + 0.3, pg.z), 0xeeeeee);
+      this.B.mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 28).rotateX(Math.PI / 2).rotateY(res.yaw).translate(pg.x, pg.y + r3 + 0.3, pg.z), 0xeeeeee);
       this.tag(`01PG0${n}`, 'Pressure gauge 0-10 bar', 'meter', pg);
     });
     // common header DN450 (01HP01) along Z, out through the +Z wall, down to the raw water main (buried, see pipes.json)

@@ -136,7 +136,7 @@ export class SiteOht {
   // ------------------------------------------------------------------ staging (p18 plan, section Y-Y)
   private staging(): void {
     // raft (round, top 150 over the ground)
-    const raft = new THREE.CylinderGeometry(5.2, 5.2, 0.45, 40);
+    const raft = new THREE.CylinderGeometry(5.2, 5.2, 0.45, 32);
     raft.translate(0, this.gl - 0.3 + 0.225, 0);
     this.B.mesh(raft.applyMatrix4(this.f), DARK);
     this.box(-3.6, -0.3, -3.6, 3.6, 0.15, 3.6, DARK, true);
@@ -233,7 +233,7 @@ export class SiteOht {
     // inside face (shows with U as the tank lining)
     lathe([[RI, T_GAL], [RI, T_WALL]], 0xa8c4cf);
     // vent and manhole on the dome
-    const vent = new THREE.CylinderGeometry(0.15, 0.15, 0.9, 10);
+    const vent = new THREE.CylinderGeometry(0.15, 0.15, 0.9, 20);
     vent.translate(0, g + T_DOME + 0.45, 0);
     this.B.mesh(vent.applyMatrix4(this.f), STEEL);
     const cap = new THREE.ConeGeometry(0.35, 0.3, 10);
@@ -294,7 +294,7 @@ export class SiteOht {
     const zo = 1.5;
     const yo = d(top, r3);
     this.rod(this.v(0.8, OHT_HWL, 0.5), this.v(0.8, 28.2, 0.5), r3, OVER, 14);
-    const bell = new THREE.CylinderGeometry(0.32, r3, 0.3, 14, 1, true);
+    const bell = new THREE.CylinderGeometry(0.32, r3, 0.3, 28, 1, true);
     bell.translate(0.8, this.gl + OHT_HWL + 0.15, 0.5);
     this.B.mesh(bell.applyMatrix4(this.f), OVER);
     this.rod(this.v(0.8, 28.2, 0.5), this.v(xo, 27.8, zo), r3, OVER, 14);
@@ -313,7 +313,7 @@ export class SiteOht {
     this.rbox(vx, zi, 0, 0.45, 0.45, 0.12, 0.62, 0xc8a020, false); // actuator over the cover
     this.rbox(vx, 3.6, 0, 0.4, 0.4, yd - 0.3, yd + 0.3, 0x2b3a4a, false); // drain valve
     this.rod(this.v(vx, yd, 3.6), this.v(vx, 0.9, 3.6), 0.03, STEEL, 6); // extension spindle
-    const wheel = new THREE.TorusGeometry(0.22, 0.025, 6, 16);
+    const wheel = new THREE.TorusGeometry(0.22, 0.025, 12, 32);
     wheel.rotateX(Math.PI / 2);
     wheel.translate(vx, this.gl + 0.9, 3.6);
     this.B.mesh(wheel.applyMatrix4(this.f), 0xc0302a);
@@ -346,7 +346,7 @@ export class SiteOht {
     this.rbox(cx + W + 0.45, cz + 0.45 + 0.02, 0, 0.9, 0.04, P0, P0 + 2.1, 0xb4babf, false);
     this.box(cx - W - 0.15, P0 + H, cz - D - 0.15, cx + W + 0.15, P0 + H + 0.12, cz + D + 0.15, SS);
     // exhaust fan on the back wall (low: chlorine is heavier than air), louvre
-    const fan = new THREE.CylinderGeometry(0.25, 0.25, 0.08, 16);
+    const fan = new THREE.CylinderGeometry(0.25, 0.25, 0.08, 32);
     fan.rotateZ(Math.PI / 2);
     fan.translate(cx - W - 0.04, this.gl + P0 + 2.2, cz);
     this.B.mesh(fan.applyMatrix4(this.f), DARK);
@@ -354,10 +354,10 @@ export class SiteOht {
     const GREEN = 0x3c9a4a;
     for (let i = 0; i < 3; i++) {
       const z = cz - 0.8 + i * 0.5;
-      const c = new THREE.CylinderGeometry(0.13, 0.13, 1.35, 14);
+      const c = new THREE.CylinderGeometry(0.13, 0.13, 1.35, 28);
       c.translate(cx - W + 0.3, this.gl + P0 + 0.675, z);
       this.B.mesh(c.applyMatrix4(this.f), GREEN);
-      const top = new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+      const top = new THREE.SphereGeometry(0.13, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
       top.translate(cx - W + 0.3, this.gl + P0 + 1.35, z);
       this.B.mesh(top.applyMatrix4(this.f), GREEN);
       this.rod(this.v(cx - W + 0.3, P0 + 1.5, z), this.v(cx - W + 0.3, P0 + 1.85, z), 0.012, 0x777777, 6);
@@ -384,7 +384,7 @@ export class SiteOht {
     this.rod(this.v(sx, main + 0.21, sz), this.v(sx, main + 0.21, cz + 4.0), 0.02, 0x2c5fd0, 6);
     // the main along z (from the CWR at -z, to the DMA at +z), injection at cz + 4.0, sample point 9 m further
     this.rod(this.v(sx, main, cz - 12), this.v(sx, main, cz + 18), 0.21, 0x7a3a8a, 16);
-    const inj = new THREE.SphereGeometry(0.07, 8, 6);
+    const inj = new THREE.SphereGeometry(0.07, 16, 12);
     inj.translate(sx, this.gl + main + 0.25, cz + 4.0);
     this.B.mesh(inj.applyMatrix4(this.f), 0x2c5fd0);
     this.rod(this.v(sx, main + 0.2, cz + 13.0), this.v(sx, 0.9, cz + 13.0), 0.02, 0xaaaaaa, 6);
@@ -393,7 +393,7 @@ export class SiteOht {
     this.parts.push({ tag: 'CL-1', name: 'Gas chlorinator (vacuum regulator + auto control panel)', kind: 'pump', at: this.v(cx + W + 0.4, 1.3, cz).applyMatrix4(this.f), on: false, auto: true });
   }
 
-  private gasLamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), new THREE.MeshBasicMaterial({ color: 0x553333 }));
+  private gasLamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshBasicMaterial({ color: 0x553333 }));
 
   // ------------------------------------------------------------------ water (level from the plant balance)
   private buildWater(): THREE.Mesh {

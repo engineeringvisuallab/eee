@@ -60,6 +60,8 @@ export function shapeIprPumpGround(t: SiteTerrain, at: IprPumpAt): void {
 export class SiteIprPump {
   readonly root = new THREE.Group();
   /** pumps P-1..P-4 (worked at their hatches) and the gate valves GV-1..GV-4 on the bridge, world positions */
+  /** where each pump's main goes down into the ground (site): the buried header to the Parshall flume starts here */
+  readonly outlets: THREE.Vector3[] = [];
   readonly parts: { tag: string; name: string; kind: 'pump' | 'valve'; at: THREE.Vector3 }[] = [];
   private batch: Batch;
   private f: THREE.Matrix4;
@@ -199,7 +201,7 @@ export class SiteIprPump {
     this.span(ix - 0.14, ix + 0.14, iy - 0.42, iy - 0.3, hz - 0.18, hz + 0.18, 0x8a6d1f, false); // trolley
     this.span(ix - 0.12, ix + 0.12, iy - 0.75, iy - 0.45, hz - 0.12, hz + 0.12, 0xd4a017, false); // chain block
     this.rod(new THREE.Vector3(ix, iy - 0.75, hz), new THREE.Vector3(ix, 11.6, hz), 0.012, MS, 6);
-    this.mesh(new THREE.TorusGeometry(0.06, 0.018, 6, 12).translate(ix, 11.55, hz), 0x8a6d1f);
+    this.mesh(new THREE.TorusGeometry(0.06, 0.018, 12, 24).translate(ix, 11.55, hz), 0x8a6d1f);
   }
 
   // ------------------------------------------------------------------ bridge (C-02, C-03, section C-C, detail A)
@@ -236,23 +238,24 @@ export class SiteIprPump {
       const tz = PIPE_TZ[i];
       // duckfoot bend + pump
       this.span(RISER_X - 0.3, RISER_X + 0.3, FLOOR, FLOOR + 0.25, pz - 0.3, pz + 0.3, MS, false);
-      this.mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.9, 16).translate(RISER_X + 0.65, FLOOR + 0.45 + 0.1, pz), PUMP);
-      this.mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.35, 16).translate(RISER_X + 0.65, FLOOR + 1.12 + 0.1, pz), PUMP);
+      this.mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.9, 32).translate(RISER_X + 0.65, FLOOR + 0.45 + 0.1, pz), PUMP);
+      this.mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.35, 32).translate(RISER_X + 0.65, FLOOR + 1.12 + 0.1, pz), PUMP);
       this.rod(v(RISER_X + 0.35, FLOOR + 0.45, pz), v(RISER_X, FLOOR + 0.45, pz), 0.15, PUMP);
       // guide rails (2 pipes) up to the hatch
       for (const dz of [-0.18, 0.18]) this.rod(v(RISER_X + 0.35, FLOOR + 0.3, pz + dz), v(RISER_X + 0.35, SLAB[0], pz + dz), 0.025, STEEL, 6);
       // riser
       this.rod(v(RISER_X, FLOOR + 0.25, pz), v(RISER_X, PIPE_Y, pz), PIPE_R, PIPE);
-      this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 12, 8).translate(RISER_X, PIPE_Y, pz), PIPE);
+      this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 24, 16).translate(RISER_X, PIPE_Y, pz), PIPE);
       if (Math.abs(tz - pz) > 0.01) {
         this.rod(v(RISER_X, PIPE_Y, pz), v(RISER_X, PIPE_Y, tz), PIPE_R, PIPE);
-        this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 12, 8).translate(RISER_X, PIPE_Y, tz), PIPE);
+        this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 24, 16).translate(RISER_X, PIPE_Y, tz), PIPE);
       }
       // along the bridge trough to the embankment, then down to the header (buried, to the Parshall flume)
       const xe = BX1 + 0.55;
       this.rod(v(RISER_X, PIPE_Y, tz), v(xe, PIPE_Y, tz), PIPE_R, PIPE);
-      this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 12, 8).translate(xe, PIPE_Y, tz), PIPE);
+      this.mesh(new THREE.SphereGeometry(PIPE_R * 1.02, 24, 16).translate(xe, PIPE_Y, tz), PIPE);
       this.rod(v(xe, PIPE_Y, tz), v(xe, 5.6, tz), PIPE_R, PIPE);
+      this.outlets.push(v(xe, 5.6, tz).applyMatrix4(this.f));
       // flanges
       for (let x = -3.0; x > xe + 0.5; x -= 3.0) this.rod(v(x + 0.02, PIPE_Y, tz), v(x - 0.02, PIPE_Y, tz), PIPE_R + 0.07, PIPE);
       // pipe saddles on the trough floor
@@ -263,7 +266,7 @@ export class SiteIprPump {
       this.span(nrv - 0.3, nrv + 0.3, PIPE_Y - 0.28, PIPE_Y + 0.3, tz - 0.27, tz + 0.27, VALVE, false);
       this.rod(v(gv + 0.18, PIPE_Y, tz), v(gv - 0.18, PIPE_Y, tz), PIPE_R + 0.09, VALVE);
       this.rod(v(gv, PIPE_Y, tz), v(gv, PIPE_Y + 0.62, tz), 0.03, STEEL, 6);
-      this.mesh(new THREE.TorusGeometry(0.17, 0.02, 6, 14).rotateX(Math.PI / 2).translate(gv, PIPE_Y + 0.62, tz), WHEEL);
+      this.mesh(new THREE.TorusGeometry(0.17, 0.02, 12, 28).rotateX(Math.PI / 2).translate(gv, PIPE_Y + 0.62, tz), WHEEL);
       this.parts.push({ tag: `P-${i + 1}`, name: 'IPR submersible pump 300 m3/h', kind: 'pump', at: v(RISER_X + 0.65, SLAB[1] + 0.3, pz).applyMatrix4(this.f) });
       this.parts.push({ tag: `GV-${i + 1}`, name: 'Gate valve DN400', kind: 'valve', at: v(gv, PIPE_Y + 0.62, tz).applyMatrix4(this.f) });
       for (const x of [nrv + 0.34, nrv - 0.34, gv + 0.22, gv - 0.22]) this.rod(v(x + 0.02, PIPE_Y, tz), v(x - 0.02, PIPE_Y, tz), PIPE_R + 0.07, PIPE);

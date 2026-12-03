@@ -3,6 +3,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SiteTerrain } from './SiteTerrain';
 import type { SiteLights } from './SiteLights';
 import { Batch } from './SiteIntake';
+import { bentPipe } from './pipeGeo';
 import type { SiteWtp, WtpPlan } from './SiteWtp';
 
 /**
@@ -78,6 +79,8 @@ export function cwrPlace(plan: WtpPlan): CwrAt | undefined {
 /** The ground is cut over the reservoir down to its floor (the walls and the roof slab are the structure). */
 export function shapeCwrGround(t: SiteTerrain, at: CwrAt): void {
   t.dig({ x: at.x, z: at.z, yaw: at.yaw, w: 2 * HX - 0.2, d: 2 * HZ - 0.2 }, BASE[0]);
+  // the river level is above the reservoir floor and the pump room floor: no river water shows inside
+  t.dry.push({ x: at.x, z: at.z, yaw: at.yaw, w: 2 * HX + 1, d: 2 * HZ + 1 });
 }
 
 export class SiteCwr {
@@ -205,7 +208,7 @@ export class SiteCwr {
       [-HX - 0.1, -HZ + 0.4],
       [HX + 0.1, HZ - 0.4],
     ]) {
-      const g = new THREE.CylinderGeometry(0.075, 0.075, r1 - 6.5, 8);
+      const g = new THREE.CylinderGeometry(0.075, 0.075, r1 - 6.5, 16);
       g.translate(x, (r1 + 6.5) / 2, z);
       this.B.mesh(g.applyMatrix4(this.f), 0xdedede);
     }
@@ -225,10 +228,7 @@ export class SiteCwr {
     this.box(PX1, GL, -PZ, HX, ROOF_Y[1], DZ0, RCC);
     this.box(PX1, GL, DZ1, HX, ROOF_Y[1], PZ, RCC);
     this.box(PX1, GL + 2.1, DZ0, HX, ROOF_Y[1], DZ1, RCC);
-    this.box(PX1 + 0.1, GL, DZ0 + 0.05, PX1 + 0.14, GL + 2.08, DZ0 + 0.55, 0x6f7a80, false); // door leaves (open)
-    this.box(PX1 + 0.1, GL, DZ1 - 0.55, PX1 + 0.14, GL + 2.08, DZ1 - 0.05, 0x6f7a80, false);
-    // outside: steps from the road (GL) — the threshold
-    this.box(HX, GL - 0.2, DZ0 - 0.3, HX + 1.2, GL + 0.02, DZ1 + 0.3, RCC);
+    this.entrance(GL, DZ0, DZ1);
     // superstructure: columns C1 (300) and brick walls from the reservoir roof up to GL + 4.0, windows, roof slab and parapet
     const r1 = ROOF_Y[1];
     for (const x of [PX0 - 0.3, HX - 0.3]) for (const z of [-PZ - 0.25, -0.15, PZ - 0.05]) this.box(x, r1, z, x + 0.3, PROOF, z + 0.3, RCC);
@@ -275,7 +275,7 @@ export class SiteCwr {
     // the stair side rail (GI pipe) and the landing rail over the drop
     const rail = (a: THREE.Vector3, b: THREE.Vector3) => {
       const d = b.clone().sub(a);
-      const g = new THREE.CylinderGeometry(0.025, 0.025, d.length(), 6);
+      const g = new THREE.CylinderGeometry(0.025, 0.025, d.length(), 12);
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
       g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
       this.B.mesh(g.applyMatrix4(this.f), STEEL);
@@ -288,6 +288,69 @@ export class SiteCwr {
     this.B.collider(this.f, (LX0 + PX1) / 2, GL, DZ0 - 0.45, PX1 - LX0, 1.0, 0.06);
     // cable trench (chequered plate) along the room
     this.box(PX0 + 2.5, PFLOOR, -PZ + 0.3, PX0 + 3.1, PFLOOR + 0.02, PZ - 0.3, DARK, false);
+  }
+
+  /**
+   * The pump house entrance from the road (A-01 door schedule D1 1200 x 2100): pressed steel frame, two steel panel leaves
+   * standing open outwards on their hinges, an RCC sunshade over the door, the entrance platform with a step down to the road
+   * side, a name board and a bulkhead light.
+   */
+  private entrance(GL: number, DZ0: number, DZ1: number): void {
+    const FR = 0x3c4a55;
+    const LEAF = 0x5b7d92;
+    const fw = 0.06;
+    // frame round the opening, at the outer face
+    this.box(HX - 0.12, GL, DZ0, HX + 0.03, GL + 2.1 + fw, DZ0 + fw, FR, false);
+    this.box(HX - 0.12, GL, DZ1 - fw, HX + 0.03, GL + 2.1 + fw, DZ1, FR, false);
+    this.box(HX - 0.12, GL + 2.1, DZ0, HX + 0.03, GL + 2.1 + fw, DZ1, FR, false);
+    // reveals (the 450 wall would look hollow otherwise)
+    this.box(PX1, GL - 0.02, DZ0, HX, GL + 0.02, DZ1, 0x8d8a84, false); // threshold
+    // two leaves of 600, hinged at the jambs and opened 100 deg outwards
+    const W = (DZ1 - DZ0) / 2 - fw;
+    // d: from the hinge towards the middle of the opening
+    for (const [hz, d] of [[DZ0 + fw, 1], [DZ1 - fw, -1]] as const) {
+      const a = (100 * Math.PI) / 180;
+      const g = new THREE.BoxGeometry(0.045, 2.04, W);
+      const panel = new THREE.BoxGeometry(0.06, 0.8, W - 0.16);
+      panel.translate(0, -0.45, 0);
+      const panel2 = new THREE.BoxGeometry(0.06, 0.8, W - 0.16);
+      panel2.translate(0, 0.5, 0);
+      const handle = new THREE.CylinderGeometry(0.012, 0.012, 0.25, 16);
+      handle.translate(0.05, 0, d * (W / 2 - 0.08));
+      // the leaf turns about its hinge from the closed place (along z) out to +x, 10 deg past square
+      const rot = new THREE.Matrix4().makeRotationY(d * a);
+      const place = new THREE.Matrix4().makeTranslation(HX + 0.03, GL + 0.02 + 1.02, hz).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(0, 0, d * (W / 2)));
+      for (const [geo, col] of [[g, LEAF], [panel, 0x4d6c80], [panel2, 0x4d6c80], [handle, STEEL]] as const) {
+        geo.applyMatrix4(place);
+        this.B.mesh(geo.applyMatrix4(this.f), col);
+      }
+    }
+    // RCC sunshade over the door: 100 thick, 750 out, 300 past the opening both sides
+    this.box(HX, GL + 2.35, DZ0 - 0.4, HX + 0.75, GL + 2.45, DZ1 + 0.4, RCC);
+    this.box(HX + 0.68, GL + 2.25, DZ0 - 0.4, HX + 0.75, GL + 2.35, DZ1 + 0.4, RCC); // drip edge
+    // entrance platform at GL + 0.15 (1500 out) and the step down to the ground
+    this.box(HX, GL - 0.3, DZ0 - 0.6, HX + 1.5, GL + 0.15, DZ1 + 0.6, 0xa9a59b);
+    this.box(HX + 1.5, GL - 0.3, DZ0 - 0.6, HX + 1.8, GL + 0.03, DZ1 + 0.6, 0xa9a59b);
+    this.B.collider(this.f, HX + 0.9, GL - 0.3, (DZ0 + DZ1) / 2, 1.8, 0.4, DZ1 - DZ0 + 1.2);
+    // name board over the sunshade and a bulkhead light beside the door
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#1d4e7a';
+    x.fillRect(0, 0, 512, 96);
+    x.fillStyle = '#ffffff';
+    x.font = 'bold 40px sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText('DISTRIBUTION PUMP HOUSE', 256, 50);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.41), new THREE.MeshLambertMaterial({ map: tex }));
+    sign.matrixAutoUpdate = false;
+    sign.matrix.copy(this.f).multiply(new THREE.Matrix4().compose(new THREE.Vector3(HX + 0.02, GL + 1.55, DZ0 - 1.5), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1)));
+    this.root.add(sign);
+    this.box(HX, GL + 2.0, DZ1 + 0.45, HX + 0.12, GL + 2.2, DZ1 + 0.6, 0xf2f0e6, false);
   }
 
   // ------------------------------------------------------------------ stair type 1 (A-01): from the ground up to the roof, + z end
@@ -312,36 +375,27 @@ export class SiteCwr {
 
   /** pipe through local points, radius r, a ball at each bend; flanges every `fl` m when given */
   private pipe(pts: THREE.Vector3[], r: number, color: number, fl = 0): void {
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const d = b.clone().sub(a);
-      const L = d.length();
-      if (L < 1e-3) continue;
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-      const g = new THREE.CylinderGeometry(r, r, L, 14, 1, true);
-      g.applyQuaternion(q);
-      g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-      this.B.mesh(g.applyMatrix4(this.f), color);
-      if (fl > 0)
-        for (let t = fl; t < L - 0.2; t += fl) {
+    for (const g of bentPipe(pts, r)) this.B.mesh(g.applyMatrix4(this.f), color);
+    if (fl > 0)
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const d = pts[i].clone().sub(a);
+        const L = d.length();
+        if (L < 1e-3) continue;
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+        for (let t = fl; t < L - 0.6; t += fl) {
           const c = a.clone().addScaledVector(d, t / L);
-          const fg = new THREE.CylinderGeometry(r * 1.3, r * 1.3, 0.05, 14);
+          const fg = new THREE.CylinderGeometry(r * 1.3, r * 1.3, 0.05, 28);
           fg.applyQuaternion(q);
           fg.translate(c.x, c.y, c.z);
           this.B.mesh(fg.applyMatrix4(this.f), color);
         }
-      if (i > 1) {
-        const sg = new THREE.SphereGeometry(r * 1.02, 12, 8);
-        sg.translate(a.x, a.y, a.z);
-        this.B.mesh(sg.applyMatrix4(this.f), color);
       }
-    }
   }
 
   /** in-line valve body (a wider ring) on a pipe running along `ax` at c */
   private valveBody(c: THREE.Vector3, r: number, ax: 'x' | 'z', color: number): void {
-    const g = new THREE.CylinderGeometry(r * 1.45, r * 1.45, r * 0.9, 16);
+    const g = new THREE.CylinderGeometry(r * 1.45, r * 1.45, r * 0.9, 32);
     if (ax === 'x') g.rotateZ(Math.PI / 2);
     else g.rotateX(Math.PI / 2);
     g.translate(c.x, c.y, c.z);
@@ -362,7 +416,7 @@ export class SiteCwr {
     const ZP = [-3.5, 0.2, 3.9];
     // two bell mouths DN400 x 750 in the sump, short pieces with puddle flanges through the partition, manual BFV, header
     for (const z of [-4.2, 4.6]) {
-      const bm = new THREE.CylinderGeometry(0.375, 0.2, 0.35, 16);
+      const bm = new THREE.CylinderGeometry(0.375, 0.2, 0.35, 32);
       bm.translate(2.9, CWR_FLOOR - 1.7 + 0.5, z);
       this.B.mesh(bm.applyMatrix4(this.f), RED);
       this.pipe([this.v(2.9, CWR_FLOOR - 1.7 + 0.67, z), this.v(2.9, ys, z), this.v(XS, ys, z)], 0.21, RED);
@@ -379,22 +433,22 @@ export class SiteCwr {
       this.parts.push({ tag: `SV-${n}`, name: 'Pump suction BFV DN300 (manual)', kind: 'valve', at: this.v(XS + 1.4, yp + 0.3, z).applyMatrix4(this.f), on: true, auto: false });
       // horizontal split-case double-suction pump on its base frame, coupling, motor on the -z side (p108)
       this.B.box(this.f, XP - 0.2, F, z - 2.0, 1.3, 0.25, 2.8, 0x3a3f44, true); // base frame + plinth
-      const vol = new THREE.CylinderGeometry(0.55, 0.55, 0.7, 20);
+      const vol = new THREE.CylinderGeometry(0.55, 0.55, 0.7, 32);
       vol.rotateX(Math.PI / 2);
       vol.translate(XP, yp, z);
       this.B.mesh(vol.applyMatrix4(this.f), PUMP);
       this.B.box(this.f, XP - 0.45, yp - 0.2, z - 0.35, 0.9, 0.4, 0.7, PUMP, false); // split casing flange
-      const sh = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 10);
+      const sh = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 20);
       sh.rotateX(Math.PI / 2);
       sh.translate(XP, yp, z - 0.65);
       this.B.mesh(sh.applyMatrix4(this.f), 0x8c939a);
-      const mo = new THREE.CylinderGeometry(0.36, 0.36, 1.3, 18);
+      const mo = new THREE.CylinderGeometry(0.36, 0.36, 1.3, 32);
       mo.rotateX(Math.PI / 2);
       mo.translate(XP, yp, z - 1.65);
       this.B.mesh(mo.applyMatrix4(this.f), MOTOR);
       this.B.box(this.f, XP - 0.3, F + 0.25, z - 2.2, 0.6, yp - F - 0.6, 1.0, MOTOR, false); // motor feet
       // running: the coupling guard (its own mesh) spins
-      const cg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.25, 8), new THREE.MeshLambertMaterial({ color: 0xe0b020, flatShading: true }));
+      const cg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.25, 16), new THREE.MeshLambertMaterial({ color: 0xe0b020 }));
       const cp = this.v(XP, yp, z - 0.75).applyMatrix4(this.f);
       cg.position.copy(cp);
       cg.quaternion.setFromRotationMatrix(this.f).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
@@ -405,7 +459,7 @@ export class SiteCwr {
       this.pipe([this.v(XP + 0.5, yp, z), this.v(XD, yp, z)], 0.135, 0xb0308a);
       this.valveBody(this.v(XP + 1.6, yp, z), 0.135, 'x', 0x2b3a4a); // check valve
       this.B.box(this.f, XP + 1.1, yp + 0.14, z, 0.03, 0.25, 0.03, 0x8c939a, false);
-      const pg = new THREE.CylinderGeometry(0.07, 0.07, 0.04, 12);
+      const pg = new THREE.CylinderGeometry(0.07, 0.07, 0.04, 24);
       pg.rotateX(Math.PI / 2);
       pg.translate(XP + 1.1, yp + 0.42, z);
       this.B.mesh(pg.applyMatrix4(this.f), 0xeeeeee);
@@ -437,11 +491,56 @@ export class SiteCwr {
     const P = (px: number, py: number, top: number, r: number) => this.v((py - 295) / 14.6, top - r, (880 - px) / 14.6);
     const r85 = 0.43; // DN850 from the clear water channel
     const r4 = 0.21;
-    // treated water from the WTP (clear water channel, TOP 6.125) to both compartments (inlets TOP 5.45 through the end walls)
-    const inl = [P(1665, 345, 6.125, r85), P(1325, 345, 3.7, r85), P(1325, 520, 3.7, r85), P(465, 520, 3.7, r85)];
-    this.pipe(inl, r85, CL, 6);
-    this.pipe([P(1325, 437, 3.7, r85), P(1245, 437, 5.45, r85), this.v(9.7, 5.45 - r85, -HZ + 0.3)], r85, CL);
-    this.pipe([P(465, 520, 3.7, r85), P(465, 465, 3.7, r85), P(525, 465, 5.45, r85), this.v(11.6, 5.45 - r85, HZ - 0.3)], r85, CL);
+    // treated water from the WTP to both compartments, as KWSP2-AFI-CWR-M-06A (W-07 p113): section C-C, the DN850 leaves
+    // the clear water channel of the filters level (TOP 6.125), turns down and runs buried; sections A-A / B-B, at each end
+    // of the reservoir a branch rises from the buried main 3.9 m out from the end wall, turns level at GL and enters the
+    // end wall 200 under the roof slab (over the HWL), with a gate valve in a small pit 1.8 m out and a dismantling joint.
+    // The reservoir sits 4.6 m further to the gate than in p112 (latest layout W-06 p59): the WTP ends are set on the filter block.
+    const GLv = 6.5;
+    const HC = GLv - 1.9; // buried main, centre (section A-A: 1.9 m under GL)
+    const IN = ROOF_Y[0] - 0.2 - r85; // inlet centre: top 200 under the roof slab soffit
+    const zA = -HZ - 3.9;
+    const zB = HZ + 3.9;
+    const xA = (437 - 295) / 14.6;
+    const xB = (465 - 295) / 14.6;
+    const xM = (520 - 295) / 14.6; // main along the road side
+    // the filter block ends at local z -54.0 (its clear water channel box x 3.6 .. 14.6 in front): the main leaves the end
+    // wall beside the box at the filter bottom level and turns down 3 m out
+    const o = this.v(3.42, 6.125 - r85, -54.6);
+    const o1 = this.v(3.42, 6.125 - r85, -51.4);
+    this.pipe([o, o1, this.v(o1.x, HC, o1.z), this.v(o1.x, HC, zA - 2.5), this.v(xM, HC, zA - 2.5), this.v(xM, HC, zB + 1.0), this.v(xB, HC, zB + 1.0), this.v(xB, HC, zB)], r85, CL, 6);
+    // branch at the -z end (tee off the main)
+    this.pipe([this.v(xA, HC, zA - 2.5), this.v(xA, HC, zA)], r85, CL);
+    const inlet = (x: number, zr: number, zw: number) => {
+      const sg = Math.sign(zw - zr);
+      this.pipe([this.v(x, HC, zr), this.v(x, IN, zr), this.v(x, IN, zw - sg * (T + 0.15))], r85, CL);
+      // puddle flange in the wall and the open end inside
+      for (const z of [zw - sg * 0.05, zw + sg * T * 0.5]) this.valveBody(this.v(x, IN, z), r85 * 0.92, 'z', CL);
+      // gate valve 1.8 m out from the wall: body, bonnet, stem and hand wheel; dismantling joint next to it
+      const vz = zw - sg * 1.8;
+      this.valveBody(this.v(x, IN, vz), r85, 'z', 0x2b3a4a);
+      this.B.box(this.f, x, IN, vz, 0.5, 0.95, 0.4, 0x2b3a4a, false);
+      const st = new THREE.CylinderGeometry(0.035, 0.035, 0.5, 12);
+      st.translate(x, IN + 1.2, vz);
+      this.B.mesh(st.applyMatrix4(this.f), STEEL);
+      const hw = new THREE.TorusGeometry(0.28, 0.025, 10, 32);
+      hw.rotateX(Math.PI / 2);
+      hw.translate(x, IN + 1.45, vz);
+      this.B.mesh(hw.applyMatrix4(this.f), 0xc0302a);
+      this.valveBody(this.v(x, IN, vz + sg * 0.6), r85 * 0.85, 'z', 0x5a6670);
+      this.valveBody(this.v(x, IN, vz + sg * 0.9), r85 * 0.85, 'z', 0x5a6670);
+      // valve pit under it (1.6 x 1.6, 0.9 deep) with the pipe support
+      const k0 = vz - 0.8;
+      const k1 = vz + 0.8;
+      this.box(x - 0.8, GLv - 0.9, k0, x + 0.8, GLv - 0.8, k1, RCC);
+      for (const [a0, a1, b0, b1] of [[x - 0.8, x - 0.65, k0, k1], [x + 0.65, x + 0.8, k0, k1], [x - 0.8, x + 0.8, k0, k0 + 0.15], [x - 0.8, x + 0.8, k1 - 0.15, k1]])
+        this.box(a0, GLv - 0.8, b0, a1, GLv + 0.1, b1, RCC);
+      this.box(x - 0.25, GLv - 0.8, vz - 0.2, x + 0.25, IN - r85 * 1.45, vz + 0.2, RCC, false);
+      // concrete thrust block at the buried bend
+      this.box(x - 0.7, HC - 0.7, zr - 0.7, x + 0.7, HC + 0.2, zr + 0.7, 0x8d8a84, false);
+    };
+    inlet(xA, zA, -HZ);
+    inlet(xB, zB, HZ);
     // distribution main DN400 from the pump house (TOP 2.10) along the road: to the OHT / network (gate end) and to the
     // backwash tank of the WTP (motorized BFV at +5.70, up to TOP 18.37)
     const out = this.v(HX + 1.0, 1.9, 5.0);
@@ -449,8 +548,10 @@ export class SiteCwr {
     this.pipe([out, this.v(m0.x, 1.9, 5.0), m0], r4, DEL);
     this.pipe([m0, P(460, 545, 3.7, r4), P(460, 300, 3.7, r4), P(380, 300, 3.7, r4), P(380, 215, 3.7, r4), P(300, 215, 3.7, r4)], r4, DEL, 6);
     this.pipe([P(460, 300, 3.7, r4), P(215, 300, 3.7, r4)], r4, DEL, 6); // to the distribution network (flow meter on the way)
-    this.pipe([m0, P(1355, 545, 3.7, r4), P(1355, 400, 3.7, r4), P(1650, 400, 3.7, r4), P(1650, 400, 5.7, r4)], r4, DEL, 6);
-    const bw = P(1650, 400, 5.7, r4);
+    this.pipe([m0, P(1355, 545, 3.7, r4), P(1355, 400, 3.7, r4), this.v(7.2, 3.7 - r4, -50.4), this.v(7.2, 5.7 - r4, -50.4)], r4, DEL, 6);
+    const bw = this.v(7.2, 5.7 - r4, -50.4); // on the face of the clear water channel box
+    // section C-C: on from the valve up the filter block to the backwash (overhead) tank, TOP 18.37, and into it
+    this.pipe([bw, this.v(bw.x, 18.37 - r4, bw.z), this.v(bw.x, 18.37 - r4, -55.0)], r4, DEL, 3);
     this.valveBody(bw, r4, 'z', 0x2b3a4a);
     this.B.box(this.f, bw.x, bw.y + 0.2, bw.z, 0.35, 0.35, 0.35, 0xc8a020, false);
     this.parts.push({ tag: 'BWV-1', name: 'Motorized BFV to the backwash tank', kind: 'valve', at: bw.clone().setY(bw.y + 0.6).applyMatrix4(this.f), on: true, auto: false });
@@ -531,14 +632,14 @@ export class SiteCwr {
     this.box(tx - 0.55, EF + 0.12, tz - 0.7, tx + 0.55, EF + 1.6, tz + 0.7, TR);
     for (const sz of [-1, 1]) for (let k = 0; k < 6; k++) this.box(tx - 0.5 + k * 0.2, EF + 0.3, tz + sz * 0.7, tx - 0.46 + k * 0.2, EF + 1.45, tz + sz * 0.98, TR, false);
     for (let k = 0; k < 3; k++) {
-      const hb = new THREE.CylinderGeometry(0.05, 0.07, 0.45, 8);
+      const hb = new THREE.CylinderGeometry(0.05, 0.07, 0.45, 16);
       hb.translate(tx - 0.3 + k * 0.3, EF + 1.6 + 0.225, tz - 0.35);
       this.B.mesh(hb.applyMatrix4(this.f), 0xb9653c);
-      const lb = new THREE.CylinderGeometry(0.04, 0.05, 0.25, 8);
+      const lb = new THREE.CylinderGeometry(0.04, 0.05, 0.25, 16);
       lb.translate(tx - 0.3 + k * 0.3, EF + 1.6 + 0.125, tz + 0.35);
       this.B.mesh(lb.applyMatrix4(this.f), 0xd8d0c0);
     }
-    const con = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 12);
+    const con = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 24);
     con.rotateZ(Math.PI / 2);
     con.translate(tx, EF + 2.0, tz + 0.1);
     this.B.mesh(con.applyMatrix4(this.f), TR);
@@ -597,10 +698,10 @@ export class SiteCwr {
     for (let k = 0; k < 8; k++) this.box(gx - 0.66, EF + 0.5 + k * 0.15, gz + 0.9, gx - 0.65, EF + 0.56 + k * 0.15, gz + 1.6, 0x3a3a3a, false);
     this.box(gx + 0.66, EF + 0.9, gz - 1.2, gx + 0.68, EF + 1.5, gz - 0.6, 0x1c2a33, false);
     const ez = gz + 1.2;
-    const ex = new THREE.CylinderGeometry(0.09, 0.09, ER + 1.4 - (EF + 1.95), 10);
+    const ex = new THREE.CylinderGeometry(0.09, 0.09, ER + 1.4 - (EF + 1.95), 20);
     ex.translate(gx, (ER + 1.4 + EF + 1.95) / 2, ez);
     this.B.mesh(ex.applyMatrix4(this.f), 0x6e6e6e);
-    const sil = new THREE.CylinderGeometry(0.2, 0.2, 0.9, 12);
+    const sil = new THREE.CylinderGeometry(0.2, 0.2, 0.9, 24);
     sil.translate(gx, ER + 0.8, ez);
     this.B.mesh(sil.applyMatrix4(this.f), 0x6e6e6e);
     this.box(X1 - t - 0.5, EF, Z1 - t - 1.0, X1 - t - 0.1, EF + 1.0, Z1 - t - 0.2, 0x9c4a3a); // day tank
@@ -610,7 +711,7 @@ export class SiteCwr {
     const top = new THREE.Vector3(gx, ER + 1.45, ez).applyMatrix4(this.f);
     const pm = new THREE.MeshBasicMaterial({ color: 0x4a4a4a, transparent: true, opacity: 0.35, depthWrite: false });
     for (let k = 0; k < 6; k++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), pm);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), pm);
       m.position.copy(top);
       m.userData.k = k;
       this.puffs.push(m);

@@ -256,7 +256,7 @@ export class SiteWorld {
         if (p.r !== undefined) return dx * dx + dz * dz <= (p.r + 2) * (p.r + 2);
         return Math.abs(dx * c - dz * s) <= p.w / 2 + 2 && Math.abs(dx * s + dz * c) <= p.d / 2 + 2;
       });
-    const wet = (x: number, z: number) => !inPool(x, z) && ((t.inside(x, z) && t.riverAt(x, z) > 0.01) || t.farHeight(x, z) < t.water + 0.15);
+    const wet = (x: number, z: number) => !inPool(x, z) && !t.isDry(x, z) && ((t.inside(x, z) && t.riverAt(x, z) > 0.01) || t.farHeight(x, z) < t.water + 0.15);
     const vid = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
     const pos: number[] = [];
     const depth: number[] = [];
