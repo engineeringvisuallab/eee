@@ -48,6 +48,8 @@ export class SitePipes {
   readonly root = new THREE.Group();
   /** Centre line (3D) of every pipe, by id: for the water / SCADA steps. */
   readonly paths = new Map<string, THREE.Vector3[]>();
+  /** valve chambers (the valve key on the cover slab), world positions, for the plant control */
+  readonly valves: { tag: string; name: string; kind: string; at: THREE.Vector3 }[] = [];
   private batch: Batch;
 
   constructor(
@@ -141,6 +143,7 @@ export class SitePipes {
     const f = new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     const g = this.t.surfaceAt(p.x, p.z);
     const top = g + 0.03; // flush with the road / ground: the chambers sit in the road edge
+    this.valves.push({ tag: v.id, name: v.name, kind: v.kind, at: new THREE.Vector3(p.x, top + 0.2, p.z) });
     const r = od / 2;
     const floor = p.y - r - 0.45;
     const L = v.kind === 'bfv' ? 2.2 : 1.6; // inside sizes along / across the pipe

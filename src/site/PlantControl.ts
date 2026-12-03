@@ -1,0 +1,268 @@
+import * as THREE from 'three';
+
+/**
+ * Plant control: every pump, valve, gate, screen rake and scraper of the intake and the WTP that can be worked, its automation
+ * (duty / standby rotation, level control, interlocks and trips) and a simple water balance of the whole line:
+ *   river -> intake channel (01SG01, screens) -> pre-settling tank -> reservoir -> pumps 01RP01-04 (01MV, 01BV) -> raw water
+ *   main (BFV-4, BFV-3) -> BFV-1 to the IPR / BFV-2 straight to the WTP -> IPR pumps P-1..P-4 -> Parshall flume -> WTP.
+ * A device is worked on site (walk up to it, O) or from the SCADA room (the panel, O at an operator desk). A device the operator
+ * works goes to manual; "Auto" gives it back to the automation.
+ */
+export type DevKind = 'pump' | 'valve' | 'gate' | 'scraper' | 'rake' | 'mixer';
+export type Area = 'Intake' | 'Raw water main' | 'IPR pumping station' | 'Chemical / chlorine' | 'Filters';
+
+export interface Device {
+  tag: string;
+  name: string;
+  area: Area;
+  kind: DevKind;
+  /** world position (for working it on site and its status lamp); null = SCADA only */
+  pos: THREE.Vector3 | null;
+  /** command: run / open */
+  on: boolean;
+  auto: boolean;
+  /** actual position 0 (stopped / shut) .. 1 (running / open), follows `on` at `rate` per second */
+  f: number;
+  rate: number;
+  tripped: string;
+  /** visual hook, every frame */
+  set?: (f: number, dt: number) => void;
+}
+
+export interface PlantState {
+  /** m3/h */
+  qIntake: number;
+  qMain: number;
+  qIprIn: number;
+  qIpr: number;
+  qWtp: number;
+  /** levels, m RL */
+  sump: number;
+  ipr: number;
+}
+
+const OPEN_WORD: Record<DevKind, [string, string]> = {
+  pump: ['RUNNING', 'STOPPED'],
+  mixer: ['RUNNING', 'STOPPED'],
+  scraper: ['RUNNING', 'STOPPED'],
+  rake: ['RUNNING', 'STOPPED'],
+  valve: ['OPEN', 'CLOSED'],
+  gate: ['OPEN', 'CLOSED'],
+};
+
+export class PlantControl {
+  readonly root = new THREE.Group();
+  readonly devices: Device[] = [];
+  readonly events: { t: number; text: string; alarm: boolean }[] = [];
+  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0 };
+  private lamps?: THREE.InstancedMesh;
+  private near = -1;
+  private time = 0;
+  private rotT = 0;
+  private col = new THREE.Color();
+  private m = new THREE.Matrix4();
+  /** filter backwash request (set by the engine) */
+  washFilter?: (i: number) => boolean;
+  filterStates?: () => string[];
+
+  add(d: Omit<Device, 'f' | 'tripped' | 'auto' | 'rate'> & { rate?: number; auto?: boolean }): Device {
+    const dev: Device = { ...d, auto: d.auto ?? true, rate: d.rate ?? (d.kind === 'valve' || d.kind === 'gate' ? 0.12 : 0.5), f: d.on ? 1 : 0, tripped: '' };
+    this.devices.push(dev);
+    return dev;
+  }
+
+  get(tag: string): Device | undefined {
+    return this.devices.find((d) => d.tag === tag);
+  }
+
+  private log(text: string, alarm = false): void {
+    this.events.unshift({ t: this.time, text, alarm });
+    if (this.events.length > 60) this.events.pop();
+  }
+
+  word(d: Device): string {
+    if (d.tripped) return 'TRIPPED';
+    const [a, b] = OPEN_WORD[d.kind];
+    if (d.f > 0.02 && d.f < 0.98) return d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'OPENING' : 'STARTING') : d.kind === 'valve' || d.kind === 'gate' ? 'CLOSING' : 'STOPPING';
+    return d.f >= 0.5 ? a : b;
+  }
+
+  /** Operator command (site or SCADA): goes to manual. */
+  command(d: Device, on: boolean): void {
+    d.auto = false;
+    if (d.tripped && on) d.tripped = '';
+    if (d.on !== on) this.log(`${d.tag} ${on ? (d.kind === 'valve' || d.kind === 'gate' ? 'open' : 'start') : d.kind === 'valve' || d.kind === 'gate' ? 'close' : 'stop'} (operator)`);
+    d.on = on;
+  }
+
+  setAuto(d: Device, auto: boolean): void {
+    d.auto = auto;
+    if (auto) d.tripped = '';
+    this.log(`${d.tag} ${auto ? 'auto' : 'manual'}`);
+  }
+
+  private trip(d: Device, why: string): void {
+    if (d.tripped || !d.on) return;
+    d.on = false;
+    d.tripped = why;
+    this.log(`${d.tag} TRIPPED: ${why}`, true);
+  }
+
+  /** Status lamps over the devices (one instanced mesh). Call after all devices are added. */
+  finish(): void {
+    const on = this.devices.filter((d) => d.pos);
+    if (!on.length) return;
+    this.lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ toneMapped: false }), on.length);
+    on.forEach((d, i) => {
+      this.lamps!.setMatrixAt(i, this.m.makeTranslation(d.pos!.x, d.pos!.y + 0.5, d.pos!.z));
+      this.lamps!.setColorAt(i, this.col.set(0x888888));
+    });
+    this.lamps.frustumCulled = false;
+    this.root.add(this.lamps);
+  }
+
+  // ------------------------------------------------------------------ automation and the water balance
+  private run(tags: string[], n: number): void {
+    // duty / standby: keep n healthy auto units running, starting the ones that ran least recently
+    const auto = tags.map((t) => this.get(t)!).filter((d) => d && d.auto);
+    const manualOn = tags.map((t) => this.get(t)!).filter((d) => d && !d.auto && d.on).length;
+    const want = Math.max(0, n - manualOn);
+    const healthy = auto.filter((d) => !d.tripped);
+    const running = healthy.filter((d) => d.on);
+    if (running.length > want) for (const d of running.slice(want)) d.on = false;
+    else if (running.length < want)
+      for (const d of healthy.filter((x) => !x.on).slice(0, want - running.length)) {
+        d.on = true;
+        this.log(`${d.tag} started (auto)`);
+      }
+  }
+
+  private rotate(tags: string[]): void {
+    // move the duty one along: stop the first running auto unit, the standby takes over
+    const ds = tags.map((t) => this.get(t)!).filter((d) => d && d.auto && !d.tripped);
+    const r = ds.findIndex((d) => d.on);
+    const s = ds.findIndex((d, i) => !d.on && i > r);
+    if (r >= 0 && s >= 0) {
+      ds[r].on = false;
+      ds[s].on = true;
+      this.log(`duty change: ${ds[r].tag} -> ${ds[s].tag}`);
+    }
+  }
+
+  private auto(dt: number): void {
+    const st = this.state;
+    const g = (t: string) => this.get(t);
+    const open = (t: string) => (g(t)?.f ?? 1);
+    // intake: two of four pumps, duty change every 20 min; the motorized valve follows its pump
+    const RP = ['01RP01', '01RP02', '01RP03', '01RP04'];
+    this.rotT += dt;
+    if (this.rotT > 1200) {
+      this.rotT = 0;
+      this.rotate(RP);
+      this.rotate(['P-1', 'P-2', 'P-3', 'P-4']);
+    }
+    this.run(RP, st.sump > 0.5 ? 2 : 0);
+    RP.forEach((t, i) => {
+      const mv = g(`01MV0${i + 1}`);
+      if (mv?.auto) mv.on = !!g(t)?.on;
+    });
+    // IPR: three of four pumps while the IPR holds water
+    this.run(['P-1', 'P-2', 'P-3', 'P-4'], st.ipr > -4.0 ? 3 : 0);
+    // trash rake: a 60 s cleaning run every 5 min; sand pump: 2 min every 15 min; scraper always
+    const rake = g('01TR01');
+    if (rake?.auto) rake.on = this.time % 300 < 60;
+    const sp = g('01SP01');
+    if (sp?.auto) sp.on = this.time % 900 < 120;
+    const bs = g('01BS01');
+    if (bs?.auto) bs.on = true;
+    // chemical: dosing pumps and mixers run while raw water comes in; one booster pump
+    for (const d of this.devices) if (d.area === 'Chemical / chlorine' && d.auto && !d.tag.startsWith('BP')) d.on = st.qWtp > 1;
+    this.run(['BP-1', 'BP-2'], st.qWtp > 1 ? 1 : 0);
+    // the hand valves and gates hold where the operator left them (auto keeps them as they are)
+    void open;
+  }
+
+  private balance(dt: number): void {
+    const st = this.state;
+    const g = (t: string) => this.get(t);
+    const f = (t: string) => g(t)?.f ?? 1;
+    const h = dt / 3600;
+    // intake pumps: 660 m3/h each against an open line; a shut line (motorized valve, header valve, raw water main) dead-heads
+    const line = Math.min(f('01BV03'), Math.max(f('01BV01'), f('01BV02')), f('BFV-4'), f('BFV-3'), Math.max(f('BFV-1'), f('BFV-2')));
+    let q = 0;
+    ['01RP01', '01RP02', '01RP03', '01RP04'].forEach((t, i) => {
+      const p = g(t);
+      if (!p) return;
+      const qi = 660 * p.f * f(`01MV0${i + 1}`) * line;
+      q += qi;
+      if (p.f > 0.95 && f(`01MV0${i + 1}`) < 0.05 && p.on) this.trip(p, 'discharge valve shut (no flow)');
+      if (p.f > 0.95 && line < 0.05 && p.on) this.trip(p, 'raw water main shut (high pressure)');
+      if (p.on && st.sump < -1.5) this.trip(p, 'low level in the sump');
+    });
+    st.qIntake = q;
+    // reservoir: fed through the channel gate 01SG01 (screens, pre-settling tank) or the branch 01SG02, up to 3000 m3/h
+    const inflow = Math.min(3000, 3000 * Math.max(f('01SG01'), f('01SG02'))) * (st.sump < 4.5 ? 1 : q / 3000);
+    st.sump = Math.min(4.5, st.sump + ((inflow - q) * h) / 72);
+    st.qMain = q;
+    const a = f('BFV-1');
+    const b = f('BFV-2');
+    st.qIprIn = a + b > 0 ? (q * a) / (a + b) : 0;
+    // IPR: 140.5 x 150.5 m, bottom -7.00, max +5.50; pumps P-1..P-4 300 m3/h each with their gate valves
+    let qp = 0;
+    ['P-1', 'P-2', 'P-3', 'P-4'].forEach((t, i) => {
+      const p = g(t);
+      if (!p) return;
+      qp += 300 * p.f * f(`GV-${i + 1}`);
+      if (p.f > 0.95 && f(`GV-${i + 1}`) < 0.05 && p.on) this.trip(p, 'gate valve shut (no flow)');
+      if (p.on && st.ipr < -5.5) this.trip(p, 'low level in the IPR');
+    });
+    st.qIpr = qp;
+    st.ipr = Math.max(-7, Math.min(5.5, st.ipr + ((st.qIprIn - qp) * h) / (140.5 * 150.5)));
+    st.qWtp = qp + q - st.qIprIn;
+  }
+
+  /**
+   * Per frame. `p` = the player (world), `press` = O. Returns a line for the HUD when the player comes to a device or works it.
+   */
+  update(dt: number, p: THREE.Vector3, press: boolean): string | undefined {
+    this.time += dt;
+    this.auto(dt);
+    this.balance(dt);
+    for (const d of this.devices) {
+      const want = d.on ? 1 : 0;
+      if (want > d.f) d.f = Math.min(1, d.f + d.rate * dt);
+      else if (want < d.f) d.f = Math.max(0, d.f - d.rate * dt);
+      d.set?.(d.f, dt);
+    }
+    // the device in reach
+    let best = -1;
+    let bd = 2.6;
+    this.devices.forEach((d, i) => {
+      if (!d.pos || Math.abs(p.y - d.pos.y) > 3) return;
+      const dd = Math.hypot(p.x - d.pos.x, p.z - d.pos.z);
+      if (dd < bd) {
+        bd = dd;
+        best = i;
+      }
+    });
+    let msg: string | undefined;
+    if (best >= 0) {
+      const d = this.devices[best];
+      if (press) {
+        this.command(d, !d.on);
+        msg = `⚙ ${d.tag} ${d.name}: ${d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'opening' : 'starting') : d.kind === 'valve' || d.kind === 'gate' ? 'closing' : 'stopping'} (manual — Auto from the SCADA room)`;
+      } else if (best !== this.near) msg = `⚙ ${d.tag} ${d.name}: ${this.word(d)}${d.auto ? ' (auto)' : ' (manual)'} — press O to ${d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'close' : 'stop') : d.kind === 'valve' || d.kind === 'gate' ? 'open' : 'start'}`;
+    }
+    this.near = best;
+    if (this.lamps) {
+      let i = 0;
+      const blink = Math.floor(this.time * 3) % 2 === 0;
+      for (const d of this.devices) {
+        if (!d.pos) continue;
+        this.lamps.setColorAt(i++, this.col.set(d.tripped ? (blink ? 0xffa020 : 0x302010) : d.f > 0.5 ? 0x20e050 : 0xe03030));
+      }
+      this.lamps.instanceColor!.needsUpdate = true;
+    }
+    return msg;
+  }
+}

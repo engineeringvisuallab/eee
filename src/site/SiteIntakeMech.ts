@@ -60,9 +60,14 @@ export class SiteIntakeMech {
   /** Pumps, valves, gates by drawing tag (for SCADA later). */
   readonly parts: MechPart[] = [];
   private B: Batch;
+  private physics: PhysicsWorld;
+  private body: ReturnType<PhysicsWorld['world']['createRigidBody']>;
   private scraper = new THREE.Group();
   private scraperYaw = 0;
   private turn = 0;
+  private scraperSpeed = 1;
+  /** visual hooks for the plant control (by tag): f = 0 stopped / shut .. 1 running / open */
+  readonly hooks: Record<string, (f: number, dt: number) => void> = {};
 
   constructor(
     private civil: IntakeCivil,
@@ -71,7 +76,10 @@ export class SiteIntakeMech {
   ) {
     this.root.name = 'intake-mech';
     const R = physics.RAPIER;
-    this.B = new Batch(physics, physics.world.createRigidBody(R.RigidBodyDesc.fixed()));
+    this.physics = physics;
+    this.body = physics.world.createRigidBody(R.RigidBodyDesc.fixed());
+    this.B = new Batch(physics, this.body);
+    this.hooks['01BS01'] = (f) => (this.scraperSpeed = f);
     const box = (id: string) => civil.boxes.find((b) => b.id === id)!;
     this.buildChannel(box('channel'));
     this.buildTankPipes(box('channel'), box('reservoir'));
@@ -84,7 +92,7 @@ export class SiteIntakeMech {
 
   /** Scraper turns about once in two minutes. */
   update(dt: number): void {
-    this.turn = (this.turn + dt * ((Math.PI * 2) / 120)) % (Math.PI * 2);
+    this.turn = (this.turn + this.scraperSpeed * dt * ((Math.PI * 2) / 120)) % (Math.PI * 2);
     this.scraper.rotation.y = this.scraperYaw + this.turn;
   }
 
@@ -141,28 +149,48 @@ export class SiteIntakeMech {
       for (let z = -half + 0.03; z < half; z += 0.06) B.box(F.m, u, floor + (under - floor) / 2 - 0.01, z, len, 0.02, 0.012, SS, false, tilt);
       for (const z of [-half - 0.35, half + 0.35]) B.box(F.m, u, deck, z, 0.2, 3.0, 0.2, MS); // gantry posts on the side walls
       B.box(F.m, u, deck + 3.0, 0, 0.25, 0.3, 2 * half + 1.0, MS, false); // gantry beam
-      B.box(F.m, u, deck + 2.3, 0, 0.7, 0.7, 0.9, ACTUATOR, false); // rake carriage + motor
-      this.rod(F.p(u, deck + 2.3, -0.3), F.p(u - 0.3, deck + 0.6, -0.3), 0.04, MS, 6);
-      this.rod(F.p(u, deck + 2.3, 0.3), F.p(u - 0.3, deck + 0.6, 0.3), 0.04, MS, 6);
-      B.box(F.m, u - 0.3, deck + 0.45, 0, 0.12, 0.15, 2 * half - 0.1, MS, false); // rake head
+      // rake carriage, arms and head: their own mesh, run down the rack and back up by the plant control (01TR01)
+      const RB = new Batch(this.physics, this.body);
+      RB.box(F.m, u, deck + 2.3, 0, 0.7, 0.7, 0.9, ACTUATOR, false); // rake carriage + motor
+      this.rod(F.p(u, deck + 2.3, -0.3), F.p(u - 0.3, deck + 0.6, -0.3), 0.04, MS, 6, RB);
+      this.rod(F.p(u, deck + 2.3, 0.3), F.p(u - 0.3, deck + 0.6, 0.3), 0.04, MS, 6, RB);
+      RB.box(F.m, u - 0.3, deck + 0.45, 0, 0.12, 0.15, 2 * half - 0.1, MS, false); // rake head
+      const rg = new THREE.Group();
+      RB.finish(rg);
+      this.root.add(rg);
+      let ph = 0;
+      const depth = under - floor - 1.0;
+      this.hooks['01TR01'] = (f, dt) => {
+        if (f > 0.5 || ph > 0) ph = (ph + dt / 30) % 1; // one stroke down and up in 30 s, finishes the stroke when stopped
+        if (f <= 0.5 && ph < 0.02) ph = 0;
+        rg.position.y = -depth * Math.sin(ph * Math.PI);
+      };
       this.tag('01TR01', 'Trash rake', 'gate', F.p(u, deck + 3.3, 0), true);
     }
     // sluice gates 3000 x 1500 (manual): guide frames, the leaf (open: up under the deck), spindle to a headstock with hand wheel
     const sluice = (tag: string, u: number, zc: number, alongZ: boolean, open: boolean) => {
-      const leafY = open ? under - 3.0 : floor;
+      const leafY = floor; // drawn shut; the plant control lifts it (open: up under the deck)
+      const lift = under - 3.0 - floor;
       const w = 2 * half;
+      const LB = new Batch(this.physics, this.body);
       if (alongZ) {
         for (const z of [-half, half]) B.box(F.m, u, floor, z, 0.25, under - floor, 0.12, GATE, false); // guide frames
-        B.box(F.m, u, leafY, 0, 0.1, 3.0, w, GATE, false);
+        LB.box(F.m, u, leafY, 0, 0.1, 3.0, w, GATE, false);
       } else {
         for (const du of [-w / 2, w / 2]) B.box(F.m, u + du, floor, zc, 0.12, under - floor, 0.25, GATE, false);
-        B.box(F.m, u, leafY, zc, w, 3.0, 0.1, GATE, false);
+        LB.box(F.m, u, leafY, zc, w, 3.0, 0.1, GATE, false);
       }
       const top = deck + 1.1;
-      this.rod(F.p(u, leafY + 3.0, zc), F.p(u, top, zc), 0.035, STEEL, 8);
+      // the rising spindle goes up with the leaf (it sticks out over the hand wheel when the gate is open)
+      this.rod(F.p(u, leafY + 3.0, zc), F.p(u, top + 0.2, zc), 0.035, STEEL, 8, LB);
+      const lg = new THREE.Group();
+      LB.finish(lg);
+      this.root.add(lg);
+      lg.position.y = open ? lift : 0;
+      this.hooks[tag] = (f) => (lg.position.y = lift * f);
       B.box(F.m, u, deck, zc, 0.5, 0.9, 0.5, MS); // headstock pedestal
       this.wheel(F.p(u, top, zc), 0.28);
-      this.tag(tag, `Sluice gate 3000 x 1500 (${open ? 'open' : 'closed'})`, 'gate', F.p(u, top, zc), true);
+      this.tag(tag, 'Sluice gate 3000 x 1500', 'gate', F.p(u, top, zc), true);
     };
     sluice('01SG01', gr[0][0] - 1.4, 0, true, true);
     const op = ch.openings.find((o) => o.face === 'z-')!;

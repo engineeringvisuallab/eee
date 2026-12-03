@@ -50,6 +50,9 @@ export async function loadSiteData(base: string): Promise<SiteData> {
     heights = new Float32Array(cm.length);
     for (let i = 0; i < cm.length; i++) heights[i] = cm[i] / 100;
   } else heights = new Float32Array(h);
+  // a missing / wrong data file (e.g. an HTML page served instead) would give a ground of NaN: say so instead
+  if (heights.length !== meta.nx * meta.nz || r.byteLength < meta.nx * meta.nz)
+    throw new Error(`site data incomplete (height.bin ${heights.length}, river.bin ${r.byteLength}, expected ${meta.nx * meta.nz}): get the data files again`);
   return { meta, heights, river: new Uint8Array(r) };
 }
 

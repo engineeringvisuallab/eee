@@ -34,6 +34,8 @@ import { SiteWarehouse } from './SiteWarehouse';
 import { SiteChemical } from './SiteChemical';
 import { SiteLights } from './SiteLights';
 import { siteFetch } from './siteFetch';
+import { PlantControl } from './PlantControl';
+import { ScadaPanel } from './ScadaPanel';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
@@ -78,6 +80,8 @@ export class SiteEngine {
   private warehouse?: SiteWarehouse;
   private chemical?: SiteChemical;
   private lights!: SiteLights;
+  private plant!: PlantControl;
+  private panel!: ScadaPanel;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
   private lifeP = new THREE.Vector3();
@@ -267,7 +271,8 @@ export class SiteEngine {
       }
     }
     // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
-    if (pipes) root.add(new SitePipes(pipes, terrain, physics, this.wtp).root);
+    const sitePipes = pipes ? new SitePipes(pipes, terrain, physics, this.wtp) : undefined;
+    if (sitePipes) root.add(sitePipes.root);
     // electrical: lights, fans and switch boards of the buildings, street light poles (L at a switch board)
     this.lights = new SiteLights(physics);
     this.admin?.wire(this.lights);
@@ -275,6 +280,42 @@ export class SiteEngine {
     for (const [x, z, yaw] of street?.poles ?? []) this.lights.pole(x, z, yaw, terrain, street!.height);
     this.lights.finish();
     root.add(this.lights.root);
+    // plant control: every pump / valve / gate on site and from the SCADA room, automation and the water balance
+    this.plant = new PlantControl();
+    const P = this.plant;
+    const mech = this.intakeMech;
+    for (const pt of mech?.parts ?? []) {
+      if (pt.kind === 'meter' || pt.tag === '01EH01' || pt.tag.startsWith('01CV') || pt.tag === '01CS01' || pt.tag === '01FS01') continue;
+      const kind = pt.tag === '01TR01' ? 'rake' : pt.kind;
+      const on = !['01SG02'].includes(pt.tag) && !pt.tag.startsWith('01RP') && !pt.tag.startsWith('01MV') && pt.tag !== '01SP01';
+      P.add({ tag: pt.tag, name: pt.name, area: 'Intake', kind, pos: pt.at, on, auto: !pt.tag.startsWith('01SG') && !pt.tag.startsWith('01BV'), set: mech!.hooks[pt.tag], rate: kind === 'gate' ? 0.05 : undefined });
+    }
+    for (const v of sitePipes?.valves ?? []) if (v.kind === 'bfv') P.add({ tag: v.tag, name: v.name, area: 'Raw water main', kind: 'valve', pos: v.at, on: true, auto: false });
+    for (const pt of this.wtp.iprPump?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'IPR pumping station', kind: pt.kind, pos: pt.at, on: pt.kind === 'valve', auto: pt.kind === 'pump' });
+    const chem = this.chemical;
+    for (const pt of chem?.parts ?? []) {
+      const i = Number(pt.tag.slice(3)) - 1;
+      P.add({
+        tag: pt.tag,
+        name: pt.name,
+        area: 'Chemical / chlorine',
+        kind: pt.kind,
+        pos: pt.at,
+        on: false,
+        set: pt.tag.startsWith('MX') ? (f) => (chem!.spinOn[i] = f) : pt.tag.startsWith('DP') ? (f) => (chem!.pulseOn[i] = f) : undefined,
+      });
+    }
+    P.finish();
+    root.add(P.root);
+    const det = this.wtpDetail;
+    if (det) {
+      P.washFilter = (i) => det.backwash(i);
+      P.filterStates = () => det.filters.map((f) => f.state);
+    }
+    if (this.admin) this.admin.scada.source.pumps = () => ['P-1', 'P-2', 'P-3', 'P-4'].map((t) => (P.get(t)?.f ?? 0) > 0.5);
+    if (this.admin) this.admin.scada.source.flow = () => P.state.qWtp;
+    this.panel = new ScadaPanel(P, this.lights);
+    if (new URLSearchParams(location.search).has('scada')) setTimeout(() => this.panel.toggle(true), 20000); // debug: open the panel
 
     const terrainApi = terrain as unknown as TerrainGenerator;
     const terrainPhysics = { hasColliderAt: () => true } as unknown as TerrainPhysics;
@@ -420,6 +461,15 @@ export class SiteEngine {
     this.chemical?.update(dt);
     const lm = this.lights.update(dt, near[0], this.env.lampOn, !this.driving && inp.wasPressed('KeyL'));
     if (lm) this.hud.toast(lm, 2500);
+    // O: work the device in reach, or open the SCADA panel at an operator desk
+    const oPress = !this.driving && inp.wasPressed('KeyO');
+    const atDesk = this.admin?.scadaDesks.some((d) => Math.abs(d.y - near[0].y) < 2 && Math.hypot(d.x - near[0].x, d.z - near[0].z) < 1.8) ?? false;
+    if (oPress && (atDesk || this.panel.isOpen)) this.panel.toggle();
+    if (atDesk && !this.wasAtDesk) this.hud.toast('🖥 SCADA operator desk — press O for the plant control panel', 3000);
+    this.wasAtDesk = atDesk;
+    const pm = this.plant.update(dt, near[0], oPress && !atDesk && !this.panel.isOpen);
+    if (pm) this.hud.toast(pm, 3000);
+    this.panel.update(dt);
     this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
@@ -473,6 +523,7 @@ export class SiteEngine {
   private xray = false;
   private perfT = 0;
   private picked = false;
+  private wasAtDesk = false;
   /** U: the ground (terrain, WTP / intake pads, road surfaces) drawn see-through, to show the buried pipes. */
   private setGroundXray(on: boolean): void {
     this.xray = on;

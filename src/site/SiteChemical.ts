@@ -37,6 +37,11 @@ export class SiteChemical {
   private B: Batch;
   private spin: THREE.Object3D[] = [];
   private pulse: THREE.Object3D[] = [];
+  /** running 0..1 of each mixer / dosing pump (set by the plant control) */
+  readonly spinOn: number[] = [];
+  readonly pulseOn: number[] = [];
+  /** dosing pumps DP-1..4, mixers MX-1..4, booster pumps BP-1/2 (world positions) */
+  readonly parts: { tag: string; name: string; kind: 'pump' | 'mixer'; at: THREE.Vector3 }[] = [];
   private t = 0;
   private fm: THREE.Matrix4;
   private fa?: THREE.Matrix4;
@@ -122,6 +127,7 @@ export class SiteChemical {
       this.cyl(f, TX, z, 0.42 + H, 0.72 + H, 0.13, MOTOR, 12); // motor
       this.cyl(f, TX, z, 0.72 + H, 0.76 + H, 0.1, 0x22272b, 12); // fan cowl
       this.spinner(f, TX, 0.1 + H - 0.05, z, 0.025, 0.2, 0x2a2e33); // shaft into the tank (turns)
+      this.parts.push({ tag: `MX-${tanks.indexOf(z) + 1}`, name: 'Chemical tank mixer', kind: 'mixer', at: new THREE.Vector3(TX, 0.6 + 0.9, z).applyMatrix4(f) });
       // level gauge tube and the outlet near the bottom with a ball valve (BV)
       this.pipe(f, [[TX + R + 0.03, 0.3, z - 0.25], [TX + R + 0.03, 0.1 + H - 0.1, z - 0.25]], 0.012, 0xe6eef2);
       this.pipe(f, [[TX + R, 0.25, z], [TX + R + 0.35, 0.25, z]], 0.025, PVC_BLUE);
@@ -145,6 +151,7 @@ export class SiteChemical {
       head.position.copy(new THREE.Vector3(PX + 0.26, 0.29, z).applyMatrix4(f));
       this.root.add(head);
       this.pulse.push(head);
+      this.parts.push({ tag: `DP-${i + 1}`, name: 'Diaphragm dosing pump', kind: 'pump', at: new THREE.Vector3(PX, 0.7, z).applyMatrix4(f) });
       // suction: tank outlet -> pump
       const tz = tanks[i];
       this.pipe(f, [[TX + R + 0.35, 0.25, tz], [PX + 0.15, 0.25, tz], [PX + 0.15, 0.25, z]], 0.02, PVC_BLUE);
@@ -200,6 +207,7 @@ export class SiteChemical {
     this.box(f, 51.48, 1.45, -23.0, 51.5, 1.65, -22.75, 0x1d2a33);
     // two booster pumps on the service water line (p152 lower part): pump + motor, valves, expansion joints
     for (const z of [-22.5, -21.85]) {
+      this.parts.push({ tag: `BP-${z < -22 ? 1 : 2}`, name: 'Chlorine booster pump', kind: 'pump', at: new THREE.Vector3(49.9, 0.8, z).applyMatrix4(f) });
       this.box(f, 49.4, 0, z - 0.2, 50.4, 0.15, z + 0.2, 0xb7b2a6, true);
       this.cyl(f, 49.75, z, 0.15, 0.55, 0.14, 0x2f5fa0, 14); // pump casing
       this.box(f, 49.95, 0.2, z - 0.12, 50.35, 0.45, z + 0.12, MOTOR); // motor
@@ -330,8 +338,8 @@ export class SiteChemical {
 
   update(dt: number): void {
     this.t += dt;
-    for (const m of this.spin) m.rotateY(dt * 9);
+    this.spin.forEach((m, i) => m.rotateY(dt * 9 * (this.spinOn[i] ?? 1)));
     const k = Math.sin(this.t * 6.3) * 0.5 + 0.5;
-    for (const p of this.pulse) p.scale.setScalar(0.85 + 0.3 * k);
+    this.pulse.forEach((p, i) => p.scale.setScalar(0.85 + 0.3 * k * (this.pulseOn[i] ?? 1)));
   }
 }

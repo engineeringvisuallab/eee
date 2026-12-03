@@ -98,6 +98,8 @@ interface Door {
 export class SiteAdmin {
   readonly root = new THREE.Group();
   readonly scada: ScadaScreens;
+  /** operator desk centres (world): O there opens the plant control panel */
+  readonly scadaDesks: THREE.Vector3[] = [];
   private B: Batch;
   private f: THREE.Matrix4;
   private cx: number;
@@ -512,6 +514,7 @@ export class SiteAdmin {
     };
     let k = 0;
     for (const [x0, y0, x1, y1, look] of s.desks) {
+      this.scadaDesks.push(this.world((x0 + x1) / 2, (y0 + y1) / 2, lv + 1.0));
       this.rect([x0, y0, x1, y1], lv + 0.72, lv + 0.75, 0xd8d2c6);
       this.rect([x0 + 0.03, y0 + 0.03, x1 - 0.03, y1 - 0.03], lv, lv + 0.72, 0x9a9488);
       const north = look === 0; // the operator looks north: monitors at the north edge of the desk

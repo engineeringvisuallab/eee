@@ -17,6 +17,8 @@ export type ScadaFilterState = string; // 'filtering' | 'draining' | 'air scour'
 export interface ScadaSource {
   /** Running state of the IPR pumps (P-1 .. P-4). */
   pumps?: () => boolean[];
+  /** Flow into the Parshall flume, m3/h (the plant control's water balance). */
+  flow?: () => number;
   /** Filter bed states (F-1 .. F-8). */
   filters?: () => ScadaFilterState[];
 }
@@ -118,7 +120,7 @@ export class ScadaScreens {
     this.prevPumps = pumps;
     this.prevFilters = filters;
     const n = pumps.filter(Boolean).length;
-    const q = n * 290 + Math.sin(time * 0.05) * 6; // m3/h, 20 MLD ~ 833 m3/h + plant water
+    const q = this.source.flow ? this.source.flow() : n * 290 + Math.sin(time * 0.05) * 6; // m3/h, 20 MLD ~ 833 m3/h + plant water
     const ntu = 0.35 + 0.08 * Math.sin(time * 0.031) + (filters.some((f) => f === 'refill') ? 0.25 : 0);
     const cl = 0.6 + 0.05 * Math.sin(time * 0.02);
     this.hist.push({ q, ntu, cl });

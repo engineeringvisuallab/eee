@@ -90,6 +90,7 @@ export function shapeWtpGround(t: SiteTerrain, plan: WtpPlan): void {
  * the treatment units, CWR, pump house, OHT, buildings, the IPR with its water, name boards over every unit.
  */
 export class SiteWtp {
+  iprPump?: SiteIprPump;
   readonly root = new THREE.Group();
   private labels: THREE.Sprite[] = [];
   private gates: { x: number; z: number; leaves: { pivot: THREE.Group; openAngle: number }[]; f: number; collider: ReturnType<PhysicsWorld['world']['createCollider']> }[] = [];
@@ -115,7 +116,10 @@ export class SiteWtp {
     if (plan.ipr) this.buildStructure(plan.ipr.water); // sheet pile, capping beam, railing, basin lining
     if (model && plan.model) this.placeModel(model, plan.model);
     if (plan.oht) this.buildOht();
-    if (plan.iprPump) this.root.add(new SiteIprPump(plan.iprPump, physics, this).root);
+    if (plan.iprPump) {
+      this.iprPump = new SiteIprPump(plan.iprPump, physics, this);
+      this.root.add(this.iprPump.root);
+    }
     for (const p of plan.pools ?? []) this.buildPoolWater(p);
   }
 

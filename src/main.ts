@@ -1,5 +1,6 @@
 import { initQuality } from './core/Quality';
 import { SiteEngine } from './site/SiteEngine';
+import { unlockDev } from './site/siteFetch';
 
 const container = document.getElementById('app');
 if (!container) throw new Error('#app element not found');
@@ -13,7 +14,8 @@ const progress = (f: number, text: string): void => {
   msg.textContent = text;
 };
 
-SiteEngine.create(container, progress)
+unlockDev()
+  .then(() => SiteEngine.create(container, progress))
   .then((engine) => {
     progress(1, 'Ready');
     engine.start();

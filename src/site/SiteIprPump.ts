@@ -59,6 +59,8 @@ export function shapeIprPumpGround(t: SiteTerrain, at: IprPumpAt): void {
 
 export class SiteIprPump {
   readonly root = new THREE.Group();
+  /** pumps P-1..P-4 (worked at their hatches) and the gate valves GV-1..GV-4 on the bridge, world positions */
+  readonly parts: { tag: string; name: string; kind: 'pump' | 'valve'; at: THREE.Vector3 }[] = [];
   private batch: Batch;
   private f: THREE.Matrix4;
 
@@ -262,6 +264,8 @@ export class SiteIprPump {
       this.rod(v(gv + 0.18, PIPE_Y, tz), v(gv - 0.18, PIPE_Y, tz), PIPE_R + 0.09, VALVE);
       this.rod(v(gv, PIPE_Y, tz), v(gv, PIPE_Y + 0.62, tz), 0.03, STEEL, 6);
       this.mesh(new THREE.TorusGeometry(0.17, 0.02, 6, 14).rotateX(Math.PI / 2).translate(gv, PIPE_Y + 0.62, tz), WHEEL);
+      this.parts.push({ tag: `P-${i + 1}`, name: 'IPR submersible pump 300 m3/h', kind: 'pump', at: v(RISER_X + 0.65, SLAB[1] + 0.3, pz).applyMatrix4(this.f) });
+      this.parts.push({ tag: `GV-${i + 1}`, name: 'Gate valve DN400', kind: 'valve', at: v(gv, PIPE_Y + 0.62, tz).applyMatrix4(this.f) });
       for (const x of [nrv + 0.34, nrv - 0.34, gv + 0.22, gv - 0.22]) this.rod(v(x + 0.02, PIPE_Y, tz), v(x - 0.02, PIPE_Y, tz), PIPE_R + 0.07, PIPE);
     });
   }
