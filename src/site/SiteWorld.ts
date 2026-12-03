@@ -86,7 +86,21 @@ export class SiteWorld {
           const cz = (za + zb) / 2;
           if (polyDistance(play, cx, cz) > TILE * 0.75) step = 8;
         }
-        this.root.add(this.terrainTile(xa, xb, za, zb, step, mat));
+        // levels of detail: the full step near the camera, coarser further away (the skirts hide the joins between levels)
+        const cx = (xa + xb) / 2;
+        const cz = (za + zb) / 2;
+        const lod = new THREE.LOD();
+        lod.name = 'terrain-tile';
+        lod.position.set(cx, 0, cz);
+        const lv: [number, number][] = [[step, 0], [step * 2, 380], [step * 4, 800], [Math.max(step * 8, 16), 1500]];
+        for (const [st, dist] of lv) {
+          if (st > 32) continue;
+          const m = this.terrainTile(xa, xb, za, zb, st, mat);
+          m.geometry.translate(-cx, 0, -cz);
+          m.geometry.computeBoundingSphere();
+          lod.addLevel(m, dist);
+        }
+        this.root.add(lod);
       }
     }
   }

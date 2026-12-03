@@ -33,6 +33,7 @@ import { SiteAdmin, type AdminData } from './SiteAdmin';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
+const PERF = new URLSearchParams(location.search).has('perf');
 let START = { x: -268, z: 200 };
 /** Tree kinds used for the WTP planting (TreeAssets kind indices, same as site.json). */
 const WTP_TREE_KINDS = [0, 3, 8, 11, 15];
@@ -53,6 +54,9 @@ export class SiteEngine {
   private orbit: OrbitCamera;
   private firstPerson: FirstPersonCamera;
   private fpActive = false;
+  /** Eye view wanted (default on): first person on foot, driver's seat in the Jeep. */
+  private wantEye = true;
+  private eyeW = new THREE.Vector3();
   private player: Player;
   private jeep: Vehicle;
   private driving = false;
@@ -162,7 +166,8 @@ export class SiteEngine {
     setSitePlayable(t.meta.play ?? null);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // at most 1.25 device pixels per CSS pixel: a 2x laptop screen would shade 2.5 times more pixels (heat, fan)
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -172,7 +177,9 @@ export class SiteEngine {
     this.scene.add(this.camera);
     this.env = new Environment(this.scene);
     this.env.setTimeMode('day');
-    this.env.applyShadow('medium', SHADOW_SPECS.medium);
+    // a 280 m shadow box round the camera in a 2048 map: the same sharpness as 600 m in 4096, a quarter of the shadow pixels and far fewer
+    // objects in the shadow pass
+    this.env.applyShadow('medium', { ...SHADOW_SPECS.medium, size: 2048, extent: 140 });
 
     const root = new THREE.Group();
     this.scene.add(root);
@@ -282,6 +289,7 @@ export class SiteEngine {
     if (intake) sites.push({ name: 'Intake', poly: intake.boundary });
     this.hud = new SiteHud(container, terrain, { roads: mapRoads, sites });
     this.loop = new GameLoop(this.time, this.fixedUpdate, this.render);
+    this.loop.maxFps = 60; // 120 / 144 Hz laptop screens: no need to draw twice as often
     window.addEventListener('resize', this.onResize);
   }
 
@@ -321,7 +329,7 @@ export class SiteEngine {
       this.drive.handbrake = k('Space');
     }
     this.jeep.fixedUpdate(dt, this.driving ? this.drive : null);
-    this.traffic.update(dt, [this.player.getWorldPosition(this.lifeP), this.jeep.getWorldPosition(this.lifeJ)], this.origin.origin.x, this.origin.origin.z);
+    this.traffic.update(dt, [this.player.getWorldPosition(this.lifeP), this.jeep.getWorldPosition(this.lifeJ)], this.origin.origin.x, this.origin.origin.z, this.origin.toWorld(this.camera.position, this.eyeW));
     this.physics.step();
     this.player.afterStep();
     this.jeep.afterStep();
@@ -339,11 +347,19 @@ export class SiteEngine {
     }
     if (inp.wasPressed('KeyR')) this.jeep.reset();
     // P: eye view (on foot: first person; in the Jeep: driver's seat)
+    // the eye view is the default (user): it comes back by itself after swimming, the Jeep or the free camera; P switches it off / on
     if (inp.wasPressed('KeyP')) {
-      if (this.driving) this.setDriverView(!this.cams.isDriverView);
-      else this.setFirstPerson(!this.fpActive);
+      if (this.driving) {
+        this.setDriverView(!this.cams.isDriverView);
+        this.wantEye = this.cams.isDriverView;
+      } else {
+        this.wantEye = !this.fpActive;
+        this.setFirstPerson(this.wantEye);
+      }
     }
     if (this.fpActive && (this.player.swimming || this.driving || this.cams.isFreeFly)) this.setFirstPerson(false);
+    if (this.wantEye && !this.fpActive && !this.driving && !this.player.swimming && !this.cams.isFreeFly) this.setFirstPerson(true);
+    if (this.wantEye && this.driving && !this.cams.isDriverView) this.setDriverView(true);
     // V: free camera; T (in free camera): bring the player here
     if (inp.wasPressed('KeyV') && !this.driving) this.toggleFreeFly();
     if (this.cams.isFreeFly && inp.wasPressed('KeyT')) {
@@ -358,7 +374,7 @@ export class SiteEngine {
     if (inp.wasPressed('Backslash')) this.env.setTimeMode(this.env.timeMode === 'day' ? 'cycle' : 'day');
 
     this.player.update(dt, alpha);
-    this.staff.update(dt);
+    this.staff.update(dt, this.origin.toWorld(this.camera.position, this.eyeW));
     this.intakeMech?.update(dt);
     this.wtpDetail?.update(dt, this.time.elapsed);
     // automatic gates (WTP and intake) open for the player on foot, or for the Jeep while somebody drives it (not for a parked Jeep)
@@ -366,6 +382,7 @@ export class SiteEngine {
     this.wtp.updateGates(dt, near);
     this.intake?.updateGates(dt, near);
     this.admin?.update(dt, near, this.time.elapsed);
+    this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
     this.orbit.allowUnderwater = this.player.active && !this.player.inVehicle && this.player.swimming;
@@ -390,9 +407,15 @@ export class SiteEngine {
     this.hud.update(focus, yaw, mode, tel, this.jeepPos, !this.driving && !this.cams.isFreeFly && this.player.getWorldPosition(this.tmp2).distanceTo(this.jeepPos) < 5);
 
     this.renderer.render(this.scene, this.camera);
+    if (PERF && this.time.elapsed - this.perfT > 3) {
+      this.perfT = this.time.elapsed;
+      const i = this.renderer.info;
+      console.log('PERF ' + JSON.stringify({ calls: i.render.calls, tris: i.render.triangles, geo: i.memory.geometries, tex: i.memory.textures, prog: i.programs?.length }));
+    }
     inp.endFrame();
   };
   private xray = false;
+  private perfT = 0;
   /** U: the ground (terrain, WTP / intake pads, road surfaces) drawn see-through, to show the buried pipes. */
   private setGroundXray(on: boolean): void {
     this.xray = on;

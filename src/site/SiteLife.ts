@@ -106,9 +106,10 @@ export class SiteTraffic {
     for (const t of TYPES) for (let k = 0; k < t.w; k++) bag.push(t);
     const bazarBag = bag.filter((t) => t.spec.look.kind === 'rickshaw' || t.spec.look.kind === 'auto');
     this.paths.forEach((path, ri) => {
-      // light traffic (user: fewer vehicles): about one vehicle per 400 m of road (bazar road: one per 250 m, slow), at least one
+      // light traffic (user: fewer vehicles, twice): about one vehicle per 900 m of road (bazar road: one per 600 m, slow); a
+      // short road gets one only every other time
       const bazar = kinds[ri] === 'bazar';
-      const n = Math.max(1, Math.round(path.len / (bazar ? 250 : 400)));
+      const n = Math.round(path.len / (bazar ? 600 : 900));
       for (let k = 0; k < n; k++) {
         const pickFrom = bazar ? bazarBag : bag;
         const t = pickFrom[Math.floor(rand() * pickFrom.length)];
@@ -144,9 +145,11 @@ export class SiteTraffic {
   }
 
   /** `others` = absolute positions the traffic stops for (player, Jeep); `ox`, `oz` = floating origin. */
-  update(dt: number, others: THREE.Vector3[], ox: number, oz: number): void {
+  update(dt: number, others: THREE.Vector3[], ox: number, oz: number, eye?: THREE.Vector3): void {
     dt = Math.min(dt, 0.1);
     for (const c of this.cars) {
+      // far away (fog): not drawn (they keep driving)
+      if (eye) c.model.root.visible = Math.hypot(c.x - eye.x, c.z - eye.z) < 500;
       const path = this.paths[c.road];
       const hx = Math.sin(c.yaw);
       const hz = Math.cos(c.yaw);
@@ -297,9 +300,12 @@ export class SiteStaff {
     });
   }
 
-  update(dt: number): void {
+  update(dt: number, eye?: THREE.Vector3): void {
     dt = Math.min(dt, 0.1);
     for (const w of this.walkers) {
+      // people further than 200 m are too small to see: not drawn, not animated (they keep walking)
+      const seen = !eye || Math.hypot(w.x - eye.x, w.z - eye.z) < 200;
+      w.model.root.visible = seen;
       const nodes = this.nodes[w.site];
       let speed = 0;
       if (w.wait > 0) w.wait -= dt;
@@ -325,6 +331,7 @@ export class SiteStaff {
           w.model.setHeading(Math.atan2(dx, dz), dt);
         }
       }
+      if (!seen) continue;
       w.model.root.position.set(w.x, this.terrain.heightAt(w.x, w.z), w.z);
       w.model.update(dt, speed, speed > 0 ? 'walk' : 'idle');
     }
