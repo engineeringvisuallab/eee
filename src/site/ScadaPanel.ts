@@ -5,7 +5,7 @@ import type { SiteLights } from './SiteLights';
  * The SCADA operator panel (opened with O at an operator desk in the SCADA room): plant flows and levels, every device with its
  * state, start / stop (open / close) and auto / manual, filter backwash, the lighting circuits and the event list.
  */
-const AREAS: Area[] = ['Intake', 'Raw water main', 'IPR pumping station', 'Chemical / chlorine'];
+const AREAS: Area[] = ['Intake', 'Raw water main', 'IPR pumping station', 'Chemical / chlorine', 'Distribution'];
 
 export class ScadaPanel {
   readonly el: HTMLDivElement;
@@ -99,7 +99,9 @@ export class ScadaPanel {
       k('Into the IPR', `${s.qIprIn.toFixed(0)} m³/h`) +
       k('IPR level', `${s.ipr.toFixed(2)} m (max +5.50)`) +
       k('IPR pumps', `${s.qIpr.toFixed(0)} m³/h`) +
-      k('Parshall flume (to the WTP)', `${s.qWtp.toFixed(0)} m³/h`);
+      k('Parshall flume (to the WTP)', `${s.qWtp.toFixed(0)} m³/h`) +
+      k('CWR level', `${s.cwr.toFixed(2)} m (HWL +7.20)`) +
+      k('Distribution', `${s.qOut.toFixed(0)} m³/h`);
     const devs = this.plant.devices;
     this.body.innerHTML = AREAS.map((a) => {
       const rows = devs.map((d, i) => (d.area === a ? this.row(d, i) : '')).join('');

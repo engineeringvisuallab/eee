@@ -11,7 +11,7 @@ export async function siteFetch(name: string): Promise<Response> {
   const key = w.__afilKey;
   if (!key) throw new Error('locked: open the site with the password');
   const r = await fetch(import.meta.env.BASE_URL + 'site/' + name + '.enc');
-  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) return new Response(null, { status: 404 });
+  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`missing data file public/site/${name}.enc (HTTP ${r.status})`);
   const buf = new Uint8Array(await r.arrayBuffer());
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
   return new Response(plain);

@@ -35,6 +35,7 @@ import { SiteChemical } from './SiteChemical';
 import { SiteLights } from './SiteLights';
 import { siteFetch } from './siteFetch';
 import { PlantControl } from './PlantControl';
+import { SiteCwr, cwrPlace, shapeCwrGround } from './SiteCwr';
 import { ScadaPanel } from './ScadaPanel';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
@@ -81,6 +82,7 @@ export class SiteEngine {
   private chemical?: SiteChemical;
   private lights!: SiteLights;
   private plant!: PlantControl;
+  private cwr?: SiteCwr;
   private panel!: ScadaPanel;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
@@ -133,6 +135,12 @@ export class SiteEngine {
     for (const r of intake.roads) if (polyDistance(intake.boundary, (r.pts[0][0] + r.pts[r.pts.length - 1][0]) / 2, (r.pts[0][1] + r.pts[r.pts.length - 1][1]) / 2) > 0) embank.push({ pts: r.pts, width: r.width, flats: [] });
     terrain.shapeRoads(embank, roadLevel);
     shapeWtpGround(terrain, plan);
+    // package 7: the clear water reservoir with the distribution pump house replaces the two plain blocks of the layout
+    const cwrAt = cwrPlace(plan);
+    if (cwrAt) {
+      plan.detailed = [...(plan.detailed ?? []), 'cwr', 'pumphouse'];
+      shapeCwrGround(terrain, cwrAt);
+    }
     shapeWtpGround(terrain, intake);
     const intakePools = intake.civil ? shapeIntakeGround(terrain, intake.civil) : [];
     setSiteHoles(terrain.holes);
@@ -206,6 +214,11 @@ export class SiteEngine {
     this.world = new SiteWorld(terrain, layout, physics, this.env.skyUniforms, base, this.renderer);
     root.add(this.world.root);
     this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms, model);
+    const cwrAt = cwrPlace(plan);
+    if (cwrAt) {
+      this.cwr = new SiteCwr(cwrAt, physics, this.wtp);
+      root.add(this.cwr.root);
+    }
     root.add(this.wtp.root);
     // hand rails, water in the basins, the filter beds and their backwash cycle (on the SketchUp block)
     if (model && wtpDetail) {
@@ -470,6 +483,7 @@ export class SiteEngine {
     const pm = this.plant.update(dt, near[0], oPress && !atDesk && !this.panel.isOpen);
     if (pm) this.hud.toast(pm, 3000);
     this.panel.update(dt);
+    this.cwr?.setLevel(this.plant.state.cwr);
     this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);

@@ -9,7 +9,7 @@ import * as THREE from 'three';
  * works goes to manual; "Auto" gives it back to the automation.
  */
 export type DevKind = 'pump' | 'valve' | 'gate' | 'scraper' | 'rake' | 'mixer';
-export type Area = 'Intake' | 'Raw water main' | 'IPR pumping station' | 'Chemical / chlorine' | 'Filters';
+export type Area = 'Intake' | 'Raw water main' | 'IPR pumping station' | 'Chemical / chlorine' | 'Filters' | 'Distribution';
 
 export interface Device {
   tag: string;
@@ -39,6 +39,9 @@ export interface PlantState {
   /** levels, m RL */
   sump: number;
   ipr: number;
+  /** clear water reservoir level (floor +1.00, HWL +7.20) and the distribution pumps' draw, m3/h */
+  cwr: number;
+  qOut: number;
 }
 
 const OPEN_WORD: Record<DevKind, [string, string]> = {
@@ -54,7 +57,7 @@ export class PlantControl {
   readonly root = new THREE.Group();
   readonly devices: Device[] = [];
   readonly events: { t: number; text: string; alarm: boolean }[] = [];
-  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0 };
+  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0, cwr: 5.5, qOut: 0 };
   private lamps?: THREE.InstancedMesh;
   private near = -1;
   private time = 0;
@@ -219,6 +222,13 @@ export class PlantControl {
     st.qIpr = qp;
     st.ipr = Math.max(-7, Math.min(5.5, st.ipr + ((st.qIprIn - qp) * h) / (140.5 * 150.5)));
     st.qWtp = qp + q - st.qIprIn;
+    // filtered water (about 97 %, the rest goes to backwash / sludge) down the DN850 main into the CWR (about 1025 m2 of water);
+    // the distribution pumps draw from it; over the HWL it overflows
+    let qd = 0;
+    for (const d of this.devices) if (d.area === 'Distribution' && d.kind === 'pump') qd += (d.on ? 1 : 0) * 450 * d.f;
+    if (st.cwr < 1.6) for (const d of this.devices) if (d.area === 'Distribution' && d.kind === 'pump') this.trip(d, 'low level in the CWR');
+    st.qOut = qd;
+    st.cwr = Math.max(1.0, Math.min(7.2, st.cwr + ((st.qWtp * 0.97 - qd) * h) / 1025));
   }
 
   /**
