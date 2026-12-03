@@ -318,6 +318,8 @@ export class SiteEngine {
         set: pt.tag.startsWith('MX') ? (f) => (chem!.spinOn[i] = f) : pt.tag.startsWith('DP') ? (f) => (chem!.pulseOn[i] = f) : undefined,
       });
     }
+    const cwr = this.cwr;
+    for (const pt of cwr?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'Distribution', kind: pt.kind, pos: pt.at, on: pt.on, auto: pt.auto, set: cwr!.hooks[pt.tag] });
     P.finish();
     root.add(P.root);
     const det = this.wtpDetail;

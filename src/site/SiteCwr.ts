@@ -67,8 +67,10 @@ export class SiteCwr {
   private B: Batch;
   private f: THREE.Matrix4;
   private water: THREE.Mesh;
-  /** distribution pump room floor / suction header etc. are added by the pump house step */
   readonly frame: THREE.Matrix4;
+  /** pumps and valves for the plant control (world positions) and their visual hooks */
+  readonly parts: { tag: string; name: string; kind: 'pump' | 'valve'; at: THREE.Vector3; on: boolean; auto: boolean }[] = [];
+  readonly hooks: Record<string, (f: number, dt: number) => void> = {};
 
   constructor(
     readonly at: CwrAt,
@@ -83,6 +85,8 @@ export class SiteCwr {
     this.roof();
     this.pumpRoom();
     this.stair1();
+    this.pumps();
+    this.yard();
     this.B.finish(this.root);
     // the ROOF mesh is see-through with U
     this.root.traverse((o) => {
@@ -272,6 +276,161 @@ export class SiteCwr {
       this.box(x0, GL - 0.1, z0 + 1.575 + i * 0.25, x1, Math.max(GL, y + 0.25), z0 + 1.575 + (i + 1) * 0.25, RCC);
     }
     this.box(x0, GL - 0.1, z0 + 2.825, x1, GL + 0.02, z0 + 4.4, RCC);
+  }
+
+  // ------------------------------------------------------------------ distribution pumps (M-02 plan p108, M-03 section A-A p109)
+  private v(x: number, y: number, z: number): THREE.Vector3 {
+    return new THREE.Vector3(x, y, z);
+  }
+
+  /** pipe through local points, radius r, a ball at each bend; flanges every `fl` m when given */
+  private pipe(pts: THREE.Vector3[], r: number, color: number, fl = 0): void {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const d = b.clone().sub(a);
+      const L = d.length();
+      if (L < 1e-3) continue;
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      const g = new THREE.CylinderGeometry(r, r, L, 14, 1, true);
+      g.applyQuaternion(q);
+      g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      this.B.mesh(g.applyMatrix4(this.f), color);
+      if (fl > 0)
+        for (let t = fl; t < L - 0.2; t += fl) {
+          const c = a.clone().addScaledVector(d, t / L);
+          const fg = new THREE.CylinderGeometry(r * 1.3, r * 1.3, 0.05, 14);
+          fg.applyQuaternion(q);
+          fg.translate(c.x, c.y, c.z);
+          this.B.mesh(fg.applyMatrix4(this.f), color);
+        }
+      if (i > 1) {
+        const sg = new THREE.SphereGeometry(r * 1.02, 12, 8);
+        sg.translate(a.x, a.y, a.z);
+        this.B.mesh(sg.applyMatrix4(this.f), color);
+      }
+    }
+  }
+
+  /** in-line valve body (a wider ring) on a pipe running along `ax` at c */
+  private valveBody(c: THREE.Vector3, r: number, ax: 'x' | 'z', color: number): void {
+    const g = new THREE.CylinderGeometry(r * 1.45, r * 1.45, r * 0.9, 16);
+    if (ax === 'x') g.rotateZ(Math.PI / 2);
+    else g.rotateX(Math.PI / 2);
+    g.translate(c.x, c.y, c.z);
+    this.B.mesh(g.applyMatrix4(this.f), color);
+  }
+
+  private pumps(): void {
+    const RED = 0xc0302a; // the pump house piping is painted (MS, HDG + epoxy): suction red, delivery magenta in the drawing
+    const PUMP = 0x2f5d8a;
+    const MOTOR = 0x3a7fc0;
+    const ACT = 0xc8a020;
+    const F = PFLOOR;
+    const ys = F + 0.55; // suction header centre
+    const yp = F + 0.95; // pump axis
+    const XS = 5.0; // suction header (DN400)
+    const XP = 7.4; // volute
+    const XD = 11.1; // delivery header (DN400)
+    const ZP = [-3.5, 0.2, 3.9];
+    // two bell mouths DN400 x 750 in the sump, short pieces with puddle flanges through the partition, manual BFV, header
+    for (const z of [-4.2, 4.6]) {
+      const bm = new THREE.CylinderGeometry(0.375, 0.2, 0.35, 16);
+      bm.translate(2.9, CWR_FLOOR - 1.7 + 0.5, z);
+      this.B.mesh(bm.applyMatrix4(this.f), RED);
+      this.pipe([this.v(2.9, CWR_FLOOR - 1.7 + 0.67, z), this.v(2.9, ys, z), this.v(XS, ys, z)], 0.21, RED);
+      this.valveBody(this.v(PX0 + 0.35, ys, z), 0.21, 'x', 0x2b3a4a);
+    }
+    this.pipe([this.v(XS, ys, -5.3), this.v(XS, ys, 5.3)], 0.21, RED, 1.5); // common suction header (blind flanges at the ends)
+    ZP.forEach((z, i) => {
+      const n = i + 1;
+      // suction DN300: tee off the header, 90 deg bend up, dismantling joint, manual BFV, reducer into the pump
+      this.pipe([this.v(XS, ys, z), this.v(XS + 0.9, ys, z), this.v(XS + 0.9, yp, z), this.v(XP - 0.45, yp, z)], 0.16, RED);
+      this.valveBody(this.v(XS + 1.4, yp, z), 0.16, 'x', 0x2b3a4a);
+      this.B.box(this.f, XS + 1.4, yp + 0.22, z, 0.04, 0.3, 0.04, 0x8c939a, false);
+      this.B.box(this.f, XS + 1.4, yp + 0.5, z, 0.35, 0.04, 0.04, 0xc0392b, false); // lever
+      this.parts.push({ tag: `SV-${n}`, name: 'Pump suction BFV DN300 (manual)', kind: 'valve', at: this.v(XS + 1.4, yp + 0.3, z).applyMatrix4(this.f), on: true, auto: false });
+      // horizontal split-case double-suction pump on its base frame, coupling, motor on the -z side (p108)
+      this.B.box(this.f, XP - 0.2, F, z - 2.0, 1.3, 0.25, 2.8, 0x3a3f44, true); // base frame + plinth
+      const vol = new THREE.CylinderGeometry(0.55, 0.55, 0.7, 20);
+      vol.rotateX(Math.PI / 2);
+      vol.translate(XP, yp, z);
+      this.B.mesh(vol.applyMatrix4(this.f), PUMP);
+      this.B.box(this.f, XP - 0.45, yp - 0.2, z - 0.35, 0.9, 0.4, 0.7, PUMP, false); // split casing flange
+      const sh = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 10);
+      sh.rotateX(Math.PI / 2);
+      sh.translate(XP, yp, z - 0.65);
+      this.B.mesh(sh.applyMatrix4(this.f), 0x8c939a);
+      const mo = new THREE.CylinderGeometry(0.36, 0.36, 1.3, 18);
+      mo.rotateX(Math.PI / 2);
+      mo.translate(XP, yp, z - 1.65);
+      this.B.mesh(mo.applyMatrix4(this.f), MOTOR);
+      this.B.box(this.f, XP - 0.3, F + 0.25, z - 2.2, 0.6, yp - F - 0.6, 1.0, MOTOR, false); // motor feet
+      // running: the coupling guard (its own mesh) spins
+      const cg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.25, 8), new THREE.MeshLambertMaterial({ color: 0xe0b020, flatShading: true }));
+      const cp = this.v(XP, yp, z - 0.75).applyMatrix4(this.f);
+      cg.position.copy(cp);
+      cg.quaternion.setFromRotationMatrix(this.f).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+      this.root.add(cg);
+      this.hooks[`DPU-${n}`] = (f, dt) => cg.rotateY(dt * 40 * f);
+      this.parts.push({ tag: `DPU-${n}`, name: 'Distribution pump (split case, 450 m3/h)', kind: 'pump', at: this.v(XP, yp + 0.8, z - 0.9).applyMatrix4(this.f), on: false, auto: true });
+      // delivery DN250: enlarger, pressure gauge, check valve, dismantling joint, motorized BFV, tee into the header
+      this.pipe([this.v(XP + 0.5, yp, z), this.v(XD, yp, z)], 0.135, 0xb0308a);
+      this.valveBody(this.v(XP + 1.6, yp, z), 0.135, 'x', 0x2b3a4a); // check valve
+      this.B.box(this.f, XP + 1.1, yp + 0.14, z, 0.03, 0.25, 0.03, 0x8c939a, false);
+      const pg = new THREE.CylinderGeometry(0.07, 0.07, 0.04, 12);
+      pg.rotateX(Math.PI / 2);
+      pg.translate(XP + 1.1, yp + 0.42, z);
+      this.B.mesh(pg.applyMatrix4(this.f), 0xeeeeee);
+      this.valveBody(this.v(XP + 2.6, yp, z), 0.135, 'x', 0x2b3a4a); // motorized BFV
+      this.B.box(this.f, XP + 2.6, yp + 0.2, z, 0.25, 0.2, 0.25, 0x2b3a4a, false);
+      this.B.box(this.f, XP + 2.6, yp + 0.4, z, 0.32, 0.3, 0.32, ACT, false);
+      this.parts.push({ tag: `MV-${n}`, name: 'Pump delivery motorized BFV DN250', kind: 'valve', at: this.v(XP + 2.6, yp + 0.6, z).applyMatrix4(this.f), on: false, auto: true });
+    });
+    // common delivery header DN400 along the road-side wall, out through it at the +z end (RL +2.10 top) to the yard
+    this.pipe([this.v(XD, yp, -5.3), this.v(XD, yp, 5.0), this.v(XD, 1.9, 5.0), this.v(HX + 1.0, 1.9, 5.0)], 0.21, 0xb0308a, 1.5);
+    // monorail with the 2 t electric hoist over the pumps; air supply fans with ducts; exhaust fans in the walls
+    this.B.box(this.f, XP, PROOF - 0.45, -PZ + 0.3, 0.16, 0.3, 2 * PZ - 0.6, 0x3a3f44, false);
+    this.B.box(this.f, XP, PROOF - 1.1, 0.2, 0.4, 0.5, 0.5, ACT, false);
+    this.pipe([this.v(XP, PROOF - 1.1, 0.2), this.v(XP, yp + 1.5, 0.2)], 0.008, 0x222222);
+    for (const z of ZP) {
+      this.B.box(this.f, XP + 1.6, F, z + 1.0, 0.6, 1.0, 0.6, 0x2f8a4a, false); // air supply fan
+      this.B.box(this.f, PX1 - 0.35, F + 1.0, z + 1.0, 0.6, 6.5, 0.6, 0x9aa2a8, false); // duct up the wall to the louvre
+      this.B.box(this.f, PX1 - 0.35, F + 1.0, z + 1.0, 1.9, 0.6, 0.6, 0x9aa2a8, false);
+      this.B.box(this.f, PX0 - 0.32, ROOF_Y[1] + 2.4, z, 0.36, 0.5, 0.5, 0x6d7378, false); // exhaust fan
+    }
+  }
+
+  // ------------------------------------------------------------------ yard piping (M-06 p112): buried, U shows it
+  private yard(): void {
+    const CL = 0x3f6d9a;
+    const DEL = 0x7a3a8a;
+    // drawing p112 (110 dpi): x along the strip (gate left), y across (road at the bottom): local z = (880 - px) / 14.6,
+    // local x = (py - 295) / 14.6; levels are the top of the pipe (RL)
+    const P = (px: number, py: number, top: number, r: number) => this.v((py - 295) / 14.6, top - r, (880 - px) / 14.6);
+    const r85 = 0.43; // DN850 from the clear water channel
+    const r4 = 0.21;
+    // treated water from the WTP (clear water channel, TOP 6.125) to both compartments (inlets TOP 5.45 through the end walls)
+    const inl = [P(1665, 345, 6.125, r85), P(1325, 345, 3.7, r85), P(1325, 520, 3.7, r85), P(465, 520, 3.7, r85)];
+    this.pipe(inl, r85, CL, 6);
+    this.pipe([P(1325, 437, 3.7, r85), P(1245, 437, 5.45, r85), this.v(9.7, 5.45 - r85, -HZ + 0.3)], r85, CL);
+    this.pipe([P(465, 520, 3.7, r85), P(465, 465, 3.7, r85), P(525, 465, 5.45, r85), this.v(11.6, 5.45 - r85, HZ - 0.3)], r85, CL);
+    // distribution main DN400 from the pump house (TOP 2.10) along the road: to the OHT / network (gate end) and to the
+    // backwash tank of the WTP (motorized BFV at +5.70, up to TOP 18.37)
+    const out = this.v(HX + 1.0, 1.9, 5.0);
+    const m0 = P(960, 545, 2.7, r4);
+    this.pipe([out, this.v(m0.x, 1.9, 5.0), m0], r4, DEL);
+    this.pipe([m0, P(460, 545, 3.7, r4), P(460, 300, 3.7, r4), P(380, 300, 3.7, r4), P(380, 215, 3.7, r4), P(300, 215, 3.7, r4)], r4, DEL, 6);
+    this.pipe([P(460, 300, 3.7, r4), P(215, 300, 3.7, r4)], r4, DEL, 6); // to the distribution network (flow meter on the way)
+    this.pipe([m0, P(1355, 545, 3.7, r4), P(1355, 400, 3.7, r4), P(1650, 400, 3.7, r4), P(1650, 400, 5.7, r4)], r4, DEL, 6);
+    const bw = P(1650, 400, 5.7, r4);
+    this.valveBody(bw, r4, 'z', 0x2b3a4a);
+    this.B.box(this.f, bw.x, bw.y + 0.2, bw.z, 0.35, 0.35, 0.35, 0xc8a020, false);
+    this.parts.push({ tag: 'BWV-1', name: 'Motorized BFV to the backwash tank', kind: 'valve', at: bw.clone().setY(bw.y + 0.6).applyMatrix4(this.f), on: true, auto: false });
+    // flow meter chamber with by-pass on the network line
+    const fm = P(350, 300, 3.7, r4);
+    this.B.box(this.f, fm.x - 0.9, fm.y - 0.6, fm.z - 1.6, 1.8, 0.15, 3.2, RCC, false);
+    this.valveBody(fm, r4, 'z', 0xdddddd);
   }
 
   // ------------------------------------------------------------------ water (level from the plant balance)

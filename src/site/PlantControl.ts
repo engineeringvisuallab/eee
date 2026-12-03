@@ -140,6 +140,10 @@ export class PlantControl {
       }
   }
 
+  private runningOf(tags: string[]): number {
+    return Math.max(2, tags.filter((t) => this.get(t)?.on).length);
+  }
+
   private rotate(tags: string[]): void {
     // move the duty one along: stop the first running auto unit, the standby takes over
     const ds = tags.map((t) => this.get(t)!).filter((d) => d && d.auto && !d.tripped);
@@ -163,6 +167,7 @@ export class PlantControl {
       this.rotT = 0;
       this.rotate(RP);
       this.rotate(['P-1', 'P-2', 'P-3', 'P-4']);
+      this.rotate(['DPU-1', 'DPU-2', 'DPU-3']);
     }
     this.run(RP, st.sump > 0.5 ? 2 : 0);
     RP.forEach((t, i) => {
@@ -181,6 +186,13 @@ export class PlantControl {
     // chemical: dosing pumps and mixers run while raw water comes in; one booster pump
     for (const d of this.devices) if (d.area === 'Chemical / chlorine' && d.auto && !d.tag.startsWith('BP')) d.on = st.qWtp > 1;
     this.run(['BP-1', 'BP-2'], st.qWtp > 1 ? 1 : 0);
+    // CWR distribution: two of three pumps, the third joins near the top water level; the delivery MV follows its pump
+    const DPU = ['DPU-1', 'DPU-2', 'DPU-3'];
+    this.run(DPU, st.cwr < 2.0 ? 0 : st.cwr > 6.6 ? 3 : st.cwr < 5.8 && this.get('DPU-3') ? 2 : this.runningOf(DPU));
+    DPU.forEach((t, i) => {
+      const mv = g(`MV-${i + 1}`);
+      if (mv?.auto) mv.on = !!g(t)?.on;
+    });
     // the hand valves and gates hold where the operator left them (auto keeps them as they are)
     void open;
   }
@@ -225,8 +237,16 @@ export class PlantControl {
     // filtered water (about 97 %, the rest goes to backwash / sludge) down the DN850 main into the CWR (about 1025 m2 of water);
     // the distribution pumps draw from it; over the HWL it overflows
     let qd = 0;
-    for (const d of this.devices) if (d.area === 'Distribution' && d.kind === 'pump') qd += (d.on ? 1 : 0) * 450 * d.f;
-    if (st.cwr < 1.6) for (const d of this.devices) if (d.area === 'Distribution' && d.kind === 'pump') this.trip(d, 'low level in the CWR');
+    for (const d of this.devices) {
+      if (d.area !== 'Distribution' || d.kind !== 'pump') continue;
+      const n = d.tag.split('-')[1];
+      const sv = this.get(`SV-${n}`) ? f(`SV-${n}`) : 1;
+      const mv = this.get(`MV-${n}`) ? f(`MV-${n}`) : 1;
+      qd += (d.on ? 1 : 0) * 450 * d.f * Math.min(sv, mv);
+      if (d.on && d.f > 0.95 && sv < 0.05) this.trip(d, 'suction valve shut (dry running)');
+      if (d.on && d.f > 0.95 && mv < 0.05) this.trip(d, 'delivery valve shut (no flow)');
+      if (d.on && st.cwr < 1.6) this.trip(d, 'low level in the CWR');
+    }
     st.qOut = qd;
     st.cwr = Math.max(1.0, Math.min(7.2, st.cwr + ((st.qWtp * 0.97 - qd) * h) / 1025));
   }
