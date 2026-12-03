@@ -90,7 +90,7 @@ model = dict(file='wtp_model.glb', x=mo[0], z=mo[1], y=6.8, yaw=round(YAW + math
              # the flat sand / water faces the model draws in each filter box (SiteWtpDetail draws the bed and the water)
              + [dict(mat='cc_color', min=[x0, 1.5, z0], max=[x0 + 4.5, 3.0, z0 + 5.5]) for x0 in (-0.04, 4.76, 9.56, 14.36) for z0 in (-29.05, -9.25)])
 out = dict(source='KWSP2-AWTP-G-01 General layout plan, Afil Gate SWTP (scale 1:800)', anchorUtm=[E0, N0], northDeg=9.96, pad=PAD,
-           iprWater=5.5, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, detailed=['admin'], oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
+           iprWater=5.5, iprBottom=-7.0, iprSection=[[0, -0.5], [3.0, -0.5], [19.25, -7.0]], boundary=boundary, gate=gate, structures=S, detailed=['admin', 'warehouse'], oht=dict(x=oht[0], z=oht[1], r=5.1, h=22.0, capacity='400 m3'),
            trees=trees, model=model, roads=roads, drains=drains, ipr=ipr, iprPump=ipr_pump, yaw=round(YAW, 4))
 json.dump(out, open(OUT + '/wtp.json', 'w'), indent=1)
 print('yaw deg', math.degrees(YAW), 'boundary', boundary)

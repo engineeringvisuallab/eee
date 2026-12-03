@@ -488,7 +488,13 @@ export class SiteWtp {
       }
       case 'shed': {
         k.solidBlock(() => {
-          for (const x of [-s.w / 2 + 0.2, s.w / 2 - 0.2]) for (const z of [-s.d / 2 + 0.2, 0, s.d / 2 - 0.2]) k.box(x, 0, z, 0.25, h, 0.25, 0x6f7a80);
+          for (const x of [-s.w / 2 + 0.2, s.w / 2 - 0.2]) {
+            for (const z of [-s.d / 2 + 0.2, 0, s.d / 2 - 0.2]) {
+              // the warehouse shade: no middle post on the warehouse side, it would stand in front of the roller shutter
+              if (z === 0 && x < 0 && s.id === 'warehouse-shade') continue;
+              k.box(x, 0, z, 0.25, h, 0.25, 0x6f7a80);
+            }
+          }
         });
         k.tinRoof(0, h, 0, s.w + 0.6, s.d + 0.6, 0.8, 0x8d9aa0, 0xb6c0c4);
         break;

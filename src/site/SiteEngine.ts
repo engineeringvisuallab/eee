@@ -30,6 +30,7 @@ import { SiteIntake, shapeIntakeGround } from './SiteIntake';
 import { SitePipes, type PipesData } from './SitePipes';
 import { SiteWtpDetail, type WtpDetailData } from './SiteWtpDetail';
 import { SiteAdmin, type AdminData } from './SiteAdmin';
+import { SiteWarehouse } from './SiteWarehouse';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
@@ -71,6 +72,7 @@ export class SiteEngine {
   private intakeMech?: SiteIntakeMech;
   private wtpDetail?: SiteWtpDetail;
   private admin?: SiteAdmin;
+  private warehouse?: SiteWarehouse;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
   private lifeP = new THREE.Vector3();
@@ -192,6 +194,12 @@ export class SiteEngine {
     if (model && wtpDetail) {
       this.wtpDetail = new SiteWtpDetail(model, wtpDetail, physics, this.wtp, this.env.skyUniforms);
       this.wtp.root.add(this.wtpDetail.root);
+    }
+    // warehouse (KWSP2-AFI-WTP-WAR-A-01, S-01 .. S-09)
+    const whRect = plan.structures.find((s) => s.id === 'warehouse');
+    if (whRect && plan.detailed?.includes('warehouse')) {
+      this.warehouse = new SiteWarehouse(whRect, physics, this.wtp, plan.pad);
+      this.wtp.root.add(this.warehouse.root);
     }
     // admin building with the SCADA room (KWSP2-AFIL-ADM-A-01 .. A-20)
     const adminRect = plan.structures.find((s) => s.id === 'admin');
@@ -382,6 +390,7 @@ export class SiteEngine {
     this.wtp.updateGates(dt, near);
     this.intake?.updateGates(dt, near);
     this.admin?.update(dt, near, this.time.elapsed);
+    this.warehouse?.update(dt, near);
     this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
