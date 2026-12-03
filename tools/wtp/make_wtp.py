@@ -73,7 +73,7 @@ ipr = dict(water=rect('ipr', 'Impounding reservoir (IPR) 140 m x 150 m, bottom -
 # tower centre 11.5 m inside the west sheet-pile line and 22.25 m south of the north one, bridge to the west bank (src/site/SiteIprPump.ts)
 pc = loc((195.62 - 140.5 / 2 + 11.5, 107.38 - 150.5 / 2 + 22.25))
 ipr_pump = dict(x=pc[0], z=pc[1], yaw=round(YAW, 4))
-# SketchUp model of the treatment block (wtp.skp -> COLLADA -> tools/wtp/convert: public/site/wtp_model.glb), metres, Y up.
+# SketchUp model of the treatment block (wtp.skp -> COLLADA -> tools/wtp/convert: secret/site/wtp_model.glb), metres, Y up.
 # Its +X runs from the filter end (drawing y 96.0) to the chemical-building end (y 44.0), its Z across the block (drawing x = z + 108.65).
 # The slab top is the model's y = 0 and sits at +6.80 m (user).
 mo = loc((108.65, 96.0))

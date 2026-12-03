@@ -1,4 +1,4 @@
-"""Raw water pipes of the Afil Gate scheme -> public/site/pipes.json (read by src/site/SitePipes.ts).
+"""Raw water pipes of the Afil Gate scheme -> secret/site/pipes.json (read by src/site/SitePipes.ts).
 
 Step 1  Raw water transmission main (RWTM), OD 630 HDPE PN10 SDR17, about 1.34 km, from the intake pump house to the WTP:
         key map KWSP2-KEY-01 (PDF p10), route map KWSP2-G-01 (p260), plan and long sections KWSP2-RWTM-LP-01..03 (p261..263).
@@ -15,10 +15,10 @@ Points of buried lines are [x, z, cover] (cover = ground to pipe crown, m; the g
 import json, math, sys, os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-SITE = json.load(open(os.path.join(ROOT, 'public/site/site.json')))
-WTP = json.load(open(os.path.join(ROOT, 'public/site/wtp.json')))
-INT = json.load(open(os.path.join(ROOT, 'public/site/intake.json')))
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'public/site')
+SITE = json.load(open(os.path.join(ROOT, 'secret/site/site.json')))
+WTP = json.load(open(os.path.join(ROOT, 'secret/site/wtp.json')))
+INT = json.load(open(os.path.join(ROOT, 'secret/site/intake.json')))
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'secret/site')
 
 # the G-01 drawing frame of make_wtp.py (drawing metres -> game local), rebuilt from wtp.json: IPR centre and the plan yaw
 _ipr = WTP['ipr']['water']

@@ -33,6 +33,7 @@ import { SiteAdmin, type AdminData } from './SiteAdmin';
 import { SiteWarehouse } from './SiteWarehouse';
 import { SiteChemical } from './SiteChemical';
 import { SiteLights } from './SiteLights';
+import { siteFetch } from './siteFetch';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
@@ -91,18 +92,24 @@ export class SiteEngine {
     const [physics, data, layout, plan, intake, pipes, wtpDetail, admin, street] = await Promise.all([
       PhysicsWorld.create(bus),
       loadSiteData(base),
-      fetch(base + 'site.json').then((r) => r.json() as Promise<SiteLayout>),
-      fetch(base + 'wtp.json').then((r) => r.json() as Promise<WtpPlan>),
-      fetch(base + 'intake.json').then((r) => r.json() as Promise<WtpPlan>),
-      fetch(base + 'pipes.json').then((r) => r.json() as Promise<PipesData>),
-      fetch(base + 'wtp_detail.json').then((r) => r.json() as Promise<WtpDetailData>).catch(() => undefined),
-      fetch(base + 'admin.json').then((r) => r.json() as Promise<AdminData>).catch(() => undefined),
-      fetch(base + 'streetlights.json').then((r) => r.json() as Promise<{ poles: [number, number, number][]; height: number }>).catch(() => undefined),
+      siteFetch('site.json').then((r) => r.json() as Promise<SiteLayout>),
+      siteFetch('wtp.json').then((r) => r.json() as Promise<WtpPlan>),
+      siteFetch('intake.json').then((r) => r.json() as Promise<WtpPlan>),
+      siteFetch('pipes.json').then((r) => r.json() as Promise<PipesData>),
+      siteFetch('wtp_detail.json').then((r) => r.json() as Promise<WtpDetailData>).catch(() => undefined),
+      siteFetch('admin.json').then((r) => r.json() as Promise<AdminData>).catch(() => undefined),
+      siteFetch('streetlights.json').then((r) => r.json() as Promise<{ poles: [number, number, number][]; height: number }>).catch(() => undefined),
     ]);
     // without admin.json the simple admin block of the plan is drawn
     if (!admin) plan.detailed = (plan.detailed ?? []).filter((id) => id !== 'admin');
     progress(0.4, 'Loading the WTP model…');
-    const model = plan.model ? await new GLTFLoader().loadAsync(base + plan.model.file).then((g) => g.scene).catch(() => undefined) : undefined;
+    const model = plan.model
+      ? await siteFetch(plan.model.file)
+          .then((r) => r.arrayBuffer())
+          .then((b) => new GLTFLoader().parseAsync(b, ''))
+          .then((g) => g.scene)
+          .catch(() => undefined)
+      : undefined;
     progress(0.5, 'Building terrain, river, trees and houses…');
     await new Promise((r) => setTimeout(r, 30));
     const terrain = new SiteTerrain(data);

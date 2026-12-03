@@ -2,7 +2,7 @@
 The pole marks (magenta squares) are read off the vector drawing; the sheet is registered on the IPR (centre of the reservoir,
 5.267 px per m at 110 dpi, the sheet's x along the IPR width, y along the WTP strip). Each pole has two LED heads on a double
 arm; the arm directions are taken from the sheet (diagonal at the corners, along the side elsewhere).
-    python3 make_streetlights.py <drawings.pdf> ../../public/site"""
+    python3 make_streetlights.py <drawings.pdf> ../../secret/site"""
 import json, math, sys
 import pymupdf
 

@@ -1,6 +1,6 @@
-"""WTP details on the SketchUp treatment block (public/site/wtp_model.glb, model coordinates, y = 0 at RL +6.80):
+"""WTP details on the SketchUp treatment block (secret/site/wtp_model.glb, model coordinates, y = 0 at RL +6.80):
 handrail lines (KWSP2-AWTP-C-05 typical hand rail, KWSP2-AWTP-C-02 top plan), the filter bays (KWSP2-AWTP-FIL-C-02/03)
-and the open basins with their water levels. Run after make_wtp.py:  python3 make_wtp_detail.py ../../public/site"""
+and the open basins with their water levels. Run after make_wtp.py:  python3 make_wtp_detail.py ../../secret/site"""
 import json, struct, sys
 import numpy as np
 from PIL import Image, ImageDraw

@@ -1,3 +1,4 @@
+import { siteFetch } from './siteFetch';
 import type { TerrainSample } from '../terrain/Lakes';
 
 /** terrain.json, written by tools/build_terrain.py. Local frame: x = image right (east), z = image down (south), metres, origin = image centre. */
@@ -39,9 +40,9 @@ export interface SiteData {
 
 export async function loadSiteData(base: string): Promise<SiteData> {
   const [meta, h, r] = await Promise.all([
-    fetch(base + 'terrain.json').then((x) => x.json() as Promise<SiteMeta>),
-    fetch(base + 'height.bin').then((x) => x.arrayBuffer()),
-    fetch(base + 'river.bin').then((x) => x.arrayBuffer()),
+    siteFetch('terrain.json').then((x) => x.json() as Promise<SiteMeta>),
+    siteFetch('height.bin').then((x) => x.arrayBuffer()),
+    siteFetch('river.bin').then((x) => x.arrayBuffer()),
   ]);
   let heights: Float32Array;
   if (meta.heightFormat === 'int16cm') {

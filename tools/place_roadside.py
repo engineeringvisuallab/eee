@@ -1,6 +1,6 @@
 """Roadside of the three marked roads: shops / houses, trees, electric poles, banners, speed breakers. Rewrites site.json roads,
 drops the old traced roads' roadside trees and houses that now stand on a road / roadside strip, and adds the new things.
-Usage: place_roadside.py public/site  (reads /tmp/rv/roads.json from map_roads.py and /tmp/rv/site_old.json)"""
+Usage: place_roadside.py secret/site  (reads /tmp/rv/roads.json from map_roads.py and /tmp/rv/site_old.json)"""
 import json, math, random, sys
 import numpy as np
 OUT = sys.argv[1]

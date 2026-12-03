@@ -25,6 +25,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # Settings > Secrets and variables > Actions > New repository secret: AFIL_PASS = the game password
+          AFIL_PASS: ${{ secrets.AFIL_PASS }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

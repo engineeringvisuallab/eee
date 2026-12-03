@@ -1,4 +1,4 @@
-"""Admin building, Afil Gate WTP: drawings KWSP2-AFIL-ADM-A-01 .. A-20 (PDF pages 179 .. 198) -> public/site/admin.json.
+"""Admin building, Afil Gate WTP: drawings KWSP2-AFIL-ADM-A-01 .. A-20 (PDF pages 179 .. 198) -> secret/site/admin.json.
 
 Plan metres: x east from grid F, y north from grid 1 (column centres). Grids (A-01): F 0, E 4.56, D 10.26, C 12.46, B 16.21,
 A 17.31; 1 0, 2 1.50, 3 5.10, 4 6.55, 5 10.80. Wall and window positions were read off the vector drawings
@@ -8,7 +8,7 @@ parapet +17.65, stair room roof +19.90 with parapet to +20.65; slabs 175 mm.
 Doors (A-11/12): D1 1200, D2 900, D3 750 uPVC, D4 1000, 2100 high. Windows (A-13 .. A-17): W1 1800, W2 1500, W3 900,
 W4 1200, W5 600, W6 1600, W7 750, W8 1050, W9 975, W11 700 (1500 high, sill 900); W12 500 / W13 455 x 2500 (fixed,
 fins between); W14 aluminium framed sliding glass; HW1 700 / HW2 600 x 600 high windows (sill 1800).
-    python3 make_admin.py ../../public/site"""
+    python3 make_admin.py ../../secret/site"""
 import json, sys
 
 OUT = sys.argv[1]
