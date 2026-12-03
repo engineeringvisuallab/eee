@@ -101,7 +101,9 @@ export class ScadaPanel {
       k('IPR pumps', `${s.qIpr.toFixed(0)} m³/h`) +
       k('Parshall flume (to the WTP)', `${s.qWtp.toFixed(0)} m³/h`) +
       k('CWR level', `${s.cwr.toFixed(2)} m (HWL +7.20)`) +
-      k('Distribution', `${s.qOut.toFixed(0)} m³/h`);
+      k('Distribution', `${s.qOut.toFixed(0)} m³/h`) +
+      k('Town demand', `${s.qTown.toFixed(0)} m³/h`) +
+      k('OHT level', `+${s.oht.toFixed(2)} (LWL +29.30, HWL +34.30)`);
     const devs = this.plant.devices;
     this.body.innerHTML = AREAS.map((a) => {
       const rows = devs.map((d, i) => (d.area === a ? this.row(d, i) : '')).join('');

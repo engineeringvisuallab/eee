@@ -115,7 +115,7 @@ export class SiteWtp {
     for (const s of plan.structures) if (!(model && replaced.has(s.id)) && !detailed.has(s.id)) this.buildStructure(s);
     if (plan.ipr) this.buildStructure(plan.ipr.water); // sheet pile, capping beam, railing, basin lining
     if (model && plan.model) this.placeModel(model, plan.model);
-    if (plan.oht) this.buildOht();
+    if (plan.oht && !detailed.has('oht')) this.buildOht();
     if (plan.iprPump) {
       this.iprPump = new SiteIprPump(plan.iprPump, physics, this);
       this.root.add(this.iprPump.root);

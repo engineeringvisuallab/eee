@@ -42,6 +42,9 @@ export interface PlantState {
   /** clear water reservoir level (floor +1.00, HWL +7.20) and the distribution pumps' draw, m3/h */
   cwr: number;
   qOut: number;
+  /** overhead tank level over the ground (LWL 29.30, HWL 34.30) and the town demand from the network */
+  oht: number;
+  qTown: number;
 }
 
 const OPEN_WORD: Record<DevKind, [string, string]> = {
@@ -57,7 +60,7 @@ export class PlantControl {
   readonly root = new THREE.Group();
   readonly devices: Device[] = [];
   readonly events: { t: number; text: string; alarm: boolean }[] = [];
-  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0, cwr: 5.5, qOut: 0 };
+  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0, cwr: 5.5, qOut: 0, oht: 32.0, qTown: 0 };
   private lamps?: THREE.InstancedMesh;
   private near = -1;
   private time = 0;
@@ -193,6 +196,15 @@ export class PlantControl {
       const mv = g(`MV-${i + 1}`);
       if (mv?.auto) mv.on = !!g(t)?.on;
     });
+    // post-chlorination at the distribution main: doses while the distribution pumps deliver
+    const cl = g('CL-1');
+    if (cl?.auto) cl.on = st.qOut > 1;
+    // OHT inlet valve: shuts near the HWL (34.30), opens again 0.6 m lower
+    const iv = g('OHT-IV');
+    if (iv?.auto) {
+      if (st.oht >= 34.2) iv.on = false;
+      else if (st.oht <= 33.6) iv.on = true;
+    }
     // the hand valves and gates hold where the operator left them (auto keeps them as they are)
     void open;
   }
@@ -238,7 +250,7 @@ export class PlantControl {
     // the distribution pumps draw from it; over the HWL it overflows
     let qd = 0;
     for (const d of this.devices) {
-      if (d.area !== 'Distribution' || d.kind !== 'pump') continue;
+      if (!d.tag.startsWith('DPU-')) continue;
       const n = d.tag.split('-')[1];
       const sv = this.get(`SV-${n}`) ? f(`SV-${n}`) : 1;
       const mv = this.get(`MV-${n}`) ? f(`MV-${n}`) : 1;
@@ -248,6 +260,11 @@ export class PlantControl {
       if (d.on && st.cwr < 1.6) this.trip(d, 'low level in the CWR');
     }
     st.qOut = qd;
+    // the network: the town draws a varying demand (a day pressed into 30 min); the OHT floats on the main through its inlet
+    // valve, takes the surplus and gives back when the pumps fall short; 78.5 m2 of water (10.0 m inside); overflow at the HWL
+    st.qTown = 700 + 250 * Math.sin((this.time / 1800) * Math.PI * 2);
+    const qo = (qd - st.qTown) * f('OHT-IV') - 300 * f('OHT-DV');
+    st.oht = Math.max(27.3, Math.min(34.3, st.oht + (qo * h) / 78.5));
     st.cwr = Math.max(1.0, Math.min(7.2, st.cwr + ((st.qWtp * 0.97 - qd) * h) / 1025));
   }
 

@@ -36,6 +36,7 @@ import { SiteLights } from './SiteLights';
 import { siteFetch } from './siteFetch';
 import { PlantControl } from './PlantControl';
 import { SiteCwr, cwrPlace, shapeCwrGround } from './SiteCwr';
+import { SiteOht } from './SiteOht';
 import { ScadaPanel } from './ScadaPanel';
 import { SiteIntakeMech } from './SiteIntakeMech';
 
@@ -83,6 +84,7 @@ export class SiteEngine {
   private lights!: SiteLights;
   private plant!: PlantControl;
   private cwr?: SiteCwr;
+  private oht?: SiteOht;
   private panel!: ScadaPanel;
   private traffic: SiteTraffic;
   private staff: SiteStaff;
@@ -138,7 +140,7 @@ export class SiteEngine {
     // package 7: the clear water reservoir with the distribution pump house replaces the two plain blocks of the layout
     const cwrAt = cwrPlace(plan);
     if (cwrAt) {
-      plan.detailed = [...(plan.detailed ?? []), 'cwr', 'pumphouse'];
+      plan.detailed = [...(plan.detailed ?? []), 'cwr', 'pumphouse', 'oht', 'chlorination'];
       shapeCwrGround(terrain, cwrAt);
     }
     shapeWtpGround(terrain, intake);
@@ -218,6 +220,11 @@ export class SiteEngine {
     if (cwrAt) {
       this.cwr = new SiteCwr(cwrAt, physics, this.wtp);
       root.add(this.cwr.root);
+    }
+    // overhead tank 400 m3 (p17, p18, pipes p111): staging with the stair inside, platform, gallery, the tank and its water
+    if (plan.oht) {
+      this.oht = new SiteOht({ x: plan.oht.x, z: plan.oht.z, yaw: plan.yaw, gl: plan.pad }, physics, this.wtp);
+      root.add(this.oht.root);
     }
     root.add(this.wtp.root);
     // hand rails, water in the basins, the filter beds and their backwash cycle (on the SketchUp block)
@@ -320,6 +327,7 @@ export class SiteEngine {
     }
     const cwr = this.cwr;
     for (const pt of cwr?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'Distribution', kind: pt.kind, pos: pt.at, on: pt.on, auto: pt.auto, set: cwr!.hooks[pt.tag] });
+    for (const pt of this.oht?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'Distribution', kind: pt.kind, pos: pt.at, on: pt.on, auto: pt.auto, set: this.oht!.hooks[pt.tag] });
     P.finish();
     root.add(P.root);
     const det = this.wtpDetail;
@@ -486,6 +494,7 @@ export class SiteEngine {
     if (pm) this.hud.toast(pm, 3000);
     this.panel.update(dt);
     this.cwr?.setLevel(this.plant.state.cwr);
+    this.oht?.setLevel(this.plant.state.oht);
     this.jeep.energy = 1; // the site Jeep never runs dry
     this.jeep.tick(dt);
     this.jeep.update(alpha, 0);
