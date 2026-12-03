@@ -62,6 +62,14 @@ export class CameraController {
     return true;
   }
 
+  /** Settings: the normal lens (degrees). */
+  setFov(fov: number): void {
+    this.normalFov = fov;
+    if (this.isFirstPerson || this.isTrainView) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
   /** Back to the chase camera with the normal lens. */
   exitTrainView(): void {
     if (!this.isTrainView) return;

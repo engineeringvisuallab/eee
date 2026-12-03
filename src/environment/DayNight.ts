@@ -231,6 +231,13 @@ export class DayNight {
     this.refresh();
   }
 
+  /** Show the current mode's look at once (no fade), e.g. at the start. */
+  snap(): void {
+    this.offBlend = this.mode === 'cycle' ? 0 : 1;
+    if (this.mode !== 'cycle') this.fixedNight = this.mode === 'night' ? 1 : 0;
+    this.refresh();
+  }
+
   /** Jump to a time (seconds into the cycle); used by tests and debug tools. */
   setClock(seconds: number): void {
     this.clock = ((seconds % this.cycleSeconds) + this.cycleSeconds) % this.cycleSeconds;

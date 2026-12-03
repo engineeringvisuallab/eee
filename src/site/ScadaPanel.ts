@@ -33,6 +33,7 @@ export class ScadaPanel {
 .sp table{width:100%;border-collapse:collapse}.sp td{padding:3px 6px;border-bottom:1px solid #18303f;white-space:nowrap}
 .sp td.n{white-space:normal;color:#9db6c8}
 .sp .on{color:#26c75a;font-weight:600}.sp .off{color:#d45b5b;font-weight:600}.sp .tr{color:#ffa020;font-weight:700}
+.sp .wa{color:#4fb3ff;font-weight:600}.sp tr.th td{color:#8aa0b4;font-size:11px}.sp .fh{color:#9fb3c4;font-size:12px;margin:2px 0 6px}
 .sp button.b{background:#1f3b52;border:1px solid #33607f;color:#e5f2fb;border-radius:5px;padding:2px 8px;cursor:pointer;font-size:12px}
 .sp button.b.a{background:#215a33;border-color:#2f8a4c}
 .sp .ev{font:12px ui-monospace,monospace}.sp .ev .al{color:#ffa020}`;
@@ -74,6 +75,7 @@ export class ScadaPanel {
     if (kind === 'cmd' && d) this.plant.command(d, !d.on);
     else if (kind === 'auto' && d) this.plant.setAuto(d, !d.auto);
     else if (kind === 'wash') this.plant.washFilter?.(Number(id));
+    else if (kind === 'washauto') this.plant.washAuto?.(!this.plant.washAuto());
     else if (kind === 'light' && this.lights) {
       const c = this.lights.circuits[Number(id)];
       c.on = !c.on;
@@ -110,9 +112,19 @@ export class ScadaPanel {
       const rows = devs.map((d, i) => (d.area === a ? this.row(d, i) : '')).join('');
       return rows ? `<h4>${a}</h4><table>${rows}</table>` : '';
     }).join('');
-    const fs = this.plant.filterStates?.() ?? [];
-    (this.el.querySelector('.fl') as HTMLDivElement).innerHTML = fs.length
-      ? `<h4>Rapid sand filters</h4><table>${fs.map((f, i) => `<tr><td>F-${i + 1}</td><td class="${f === 'filtering' ? 'on' : 'tr'}">${f}</td><td>${f === 'filtering' ? `<button class="b" data-k="wash:${i}">Backwash</button>` : ''}</td></tr>`).join('')}</table>`
+    const fi = this.plant.filterInfo?.() ?? [];
+    const auto = this.plant.washAuto?.() ?? false;
+    (this.el.querySelector('.fl') as HTMLDivElement).innerHTML = fi.length
+      ? `<h4>Rapid sand filters <button class="b ${auto ? 'a' : ''}" data-k="washauto:0">${auto ? 'Auto backwash' : 'Manual backwash'}</button></h4>` +
+        `<div class="fh">filtrate ${(this.plant.filtrate?.() ?? 0).toFixed(2)} NTU · backwash at headloss 1.80 m, 35 min run or 0.9 NTU</div>` +
+        `<table><tr class="th"><td></td><td>state</td><td>m³/h</td><td>headloss</td><td>run</td><td>NTU</td><td></td></tr>${fi
+          .map((f, i) => {
+            const st = f.state === 'filtering' ? (f.due ? `due (${f.due})` : 'filtering') : `${f.state} · ${Math.ceil(f.left / 60)} min`;
+            const cls = f.state === 'filtering' ? (f.due ? 'tr' : 'on') : 'wa';
+            const hlc = f.hl > 1.5 ? 'tr' : '';
+            return `<tr><td>F-${i + 1}</td><td class="${cls}">${st}</td><td>${f.q.toFixed(0)}</td><td class="${hlc}">${f.hl.toFixed(2)} m</td><td>${(f.run / 60).toFixed(0)} min</td><td>${f.ntu.toFixed(2)}</td><td>${f.state === 'filtering' ? `<button class="b" data-k="wash:${i}">Backwash</button>` : ''}</td></tr>`;
+          })
+          .join('')}</table>`
       : '';
     const L = this.lights;
     (this.el.querySelector('.li') as HTMLDivElement).innerHTML = L

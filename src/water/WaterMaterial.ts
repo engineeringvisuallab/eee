@@ -167,6 +167,9 @@ void main() {
   body += vec3(0.04, 0.3, 0.26) * sss * vScale;
   // storm: dark grey-green water
   body = mix(body, vec3(0.045, 0.1, 0.105), 0.5 * uStorm * seaK);
+  // night: the water body is lit only by the moon / lamps (dark), the sky reflection carries the look
+  float dayK = clamp(dot(uZenith, vec3(0.3, 0.59, 0.11)) * 2.5, 0.06, 1.0);
+  body *= dayK;
   vec3 col = mix(body, sky, fres * 0.9 + 0.04);
 
   // Foam: shore wash, wave crests, steep water (waterfalls, cascades) and fast water
@@ -180,7 +183,7 @@ void main() {
   float fall = smoothstep(0.12, 0.45, steep) * smoothstep(0.25, 0.65, fn + 0.25);
   float fast = smoothstep(2.5, 6.0, speed) * smoothstep(0.55, 0.85, fn) * 0.6;
   float foam = clamp(shore * 0.85 + crest * 0.7 + fall + fast, 0.0, 1.0);
-  col = mix(col, vec3(0.88, 0.93, 0.97), foam);
+  col = mix(col, vec3(0.88, 0.93, 0.97) * max(dayK, 0.12), foam);
 
   // Clear in the shallows (the seabed shows through), opaque only where it is deep.
   float alpha = mix(0.16, 0.93, 1.0 - exp(-dd * 0.3));

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Settings } from './SiteSettings';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Kit, type BuiltBuilding } from '../buildings/models/BuildingKit';
 import { WaterMaterial, type SkyUniforms } from '../water/WaterMaterial';
@@ -93,6 +94,8 @@ export class SiteWtp {
   iprPump?: SiteIprPump;
   readonly root = new THREE.Group();
   private labels: THREE.Sprite[] = [];
+  /** labels hidden whatever the setting (guided tour) */
+  static quiet = false;
   private gates: { x: number; z: number; leaves: { pivot: THREE.Group; openAngle: number }[]; f: number; collider: ReturnType<PhysicsWorld['world']['createCollider']> }[] = [];
   private water: WaterMaterial;
   private body;
@@ -752,7 +755,8 @@ export class SiteWtp {
   update(time: number, camera: THREE.Camera, ox = 0, oz = 0): void {
     this.water.update(time, ox, oz);
     // name boards only near the camera
-    for (const l of this.labels) l.visible = l.getWorldPosition(this.lp).distanceTo(camera.position) < 160;
+    const mode = Settings.get().labels;
+    for (const l of this.labels) l.visible = SiteWtp.quiet ? false : mode === 'all' ? true : mode === 'off' ? false : l.getWorldPosition(this.lp).distanceTo(camera.position) < 160;
   }
 }
 

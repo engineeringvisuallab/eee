@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { VehicleTelemetry } from '../vehicles/Vehicle';
 import type { SiteTerrain } from './SiteTerrain';
+import { Settings } from './SiteSettings';
 
 const CSS = `
 .sh-panel{position:absolute;font:13px/1.45 system-ui,"Noto Sans Bengali",sans-serif;color:#eef3f5;background:rgba(12,20,26,.72);border-radius:10px;padding:8px 12px;pointer-events:none;backdrop-filter:blur(4px)}
@@ -50,7 +51,7 @@ export class SiteHud {
       '<b>Afilgate WTP site</b> · click the view to look with the mouse',
       '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk / drive · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump / swim up / handbrake',
       '<kbd>P</kbd> eye view (walking or driver seat) · <kbd>V</kbd> free camera (<kbd>Q</kbd>/<kbd>E</kbd> down/up, wheel = speed, <kbd>T</kbd> = put the player here)',
-      '<kbd>F</kbd> get in / out of the Jeep · <kbd>R</kbd> reset Jeep · <kbd>C</kbd> dive · <kbd>M</kbd> map · <kbd>O</kbd> work a pump / valve / gate (SCADA panel at a desk) · <kbd>L</kbd> lights · <kbd>U</kbd> see buried pipes, channels, filter gravel · <kbd>\\</kbd> day / day-night · <kbd>H</kbd> hide this',
+      '<kbd>F</kbd> get in / out of the Jeep · <kbd>R</kbd> reset Jeep · <kbd>C</kbd> dive · <kbd>M</kbd> map · <kbd>O</kbd> work a pump / valve / gate (SCADA panel at a desk) · <kbd>L</kbd> lights · <kbd>U</kbd> see buried pipes, channels, filter gravel · <kbd>\\</kbd> day / night / cycle · <kbd>I</kbd> labels · <kbd>K</kbd> sound · <kbd>N</kbd> horn · <kbd>Y</kbd> guided tour (<kbd>,</kbd> <kbd>.</kbd> back / next, <kbd>B</kbd> pause) · <kbd>0</kbd> go to a place · <kbd>Esc</kbd> settings · <kbd>H</kbd> hide this',
     ].join('<br>');
     this.mapBox = div('sh-map');
     this.map = document.createElement('canvas');
@@ -67,14 +68,27 @@ export class SiteHud {
     const cross = document.createElement('div');
     cross.className = 'sh-cross';
     parent.appendChild(cross);
+    Settings.watch((st) => {
+      this.help.style.display = st.help && !this.quiet ? '' : 'none';
+      this.mapBox.style.display = st.minimap ? '' : 'none';
+      this.info.style.display = st.info ? '' : 'none';
+    });
+  }
+
+  private quiet = false;
+  /** Hide the help card (during the guided tour, where the subtitles go). */
+  setQuiet(q: boolean): void {
+    if (q === this.quiet) return;
+    this.quiet = q;
+    this.help.style.display = Settings.get().help && !q ? '' : 'none';
   }
 
   toggleHelp(): void {
-    this.help.style.display = this.help.style.display === 'none' ? '' : 'none';
+    Settings.set('help', !Settings.get().help);
   }
 
   toggleMap(): void {
-    this.mapBox.style.display = this.mapBox.style.display === 'none' ? '' : 'none';
+    Settings.set('minimap', !Settings.get().minimap);
   }
 
   toast(text: string, ms = 3500): void {

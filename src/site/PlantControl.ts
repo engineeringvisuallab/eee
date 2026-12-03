@@ -102,6 +102,11 @@ export class PlantControl {
   /** filter backwash request (set by the engine) */
   washFilter?: (i: number) => boolean;
   filterStates?: () => string[];
+  /** filter run data for the SCADA panel */
+  filterInfo?: () => { name: string; state: string; hl: number; run: number; q: number; ntu: number; due: string; left: number }[];
+  /** automatic backwash on / off */
+  washAuto?: (on?: boolean) => boolean;
+  filtrate?: () => number;
 
   add(d: Omit<Device, 'f' | 'tripped' | 'auto' | 'rate'> & { rate?: number; auto?: boolean }): Device {
     const dev: Device = { ...d, auto: d.auto ?? true, rate: d.rate ?? (d.kind === 'valve' || d.kind === 'gate' ? 0.12 : 0.5), f: d.on ? 1 : 0, tripped: '' };
@@ -111,6 +116,11 @@ export class PlantControl {
 
   get(tag: string): Device | undefined {
     return this.devices.find((d) => d.tag === tag);
+  }
+
+  /** an event from outside (filters) into the log */
+  note(text: string, alarm = false): void {
+    this.log(text, alarm);
   }
 
   private log(text: string, alarm = false): void {

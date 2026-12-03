@@ -159,8 +159,9 @@ export class Environment {
     return this.dayNight.mode;
   }
 
-  setTimeMode(mode: TimeMode): void {
+  setTimeMode(mode: TimeMode, instant = false): void {
     this.dayNight.setMode(mode);
+    if (instant) this.dayNight.snap();
   }
 
   /**

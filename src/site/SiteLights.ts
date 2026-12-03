@@ -29,6 +29,44 @@ export interface Circuit {
 const BODY = 0xeeeeea;
 const MAX = 128;
 
+// night glow (after the reference city's street lights): a soft pool of light on the ground under each outdoor lamp (additive)
+// and a halo round the lamp seen from afar (additive points), both only at night
+const HALO_VERT = /* glsl */ `
+attribute float aSize;
+attribute float aOn;
+uniform float uScale;
+varying float vA;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float dist = max(-mv.z, 1.0);
+  gl_PointSize = clamp(aSize * uScale / dist, 3.0, 70.0);
+  vA = aOn * smoothstep(4.0, 30.0, dist) * (1.0 - smoothstep(2500.0, 4000.0, dist));
+  gl_Position = projectionMatrix * mv;
+}`;
+const HALO_FRAG = /* glsl */ `
+varying float vA;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float a = pow(max(1.0 - length(q), 0.0), 2.2);
+  gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * a * vA, 1.0);
+}`;
+
+function radialTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.14)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class SiteLights {
   readonly root = new THREE.Group();
   readonly circuits: Circuit[] = [];
@@ -47,6 +85,15 @@ export class SiteLights {
   private one = new THREE.Vector3(1, 1, 1);
   private up = new THREE.Vector3(0, 1, 0);
   readonly photocell: number;
+  /** ground height for the light pools of the outdoor lamps (set by the engine) */
+  ground?: (x: number, z: number) => number;
+  /** outdoor lamps: lamp position (world), pool radius, halo size, circuit */
+  private outs: { p: THREE.Vector3; r: number; s: number; c: number; gx: number; gz: number }[] = [];
+  private pools?: THREE.InstancedMesh;
+  private poolMat?: THREE.MeshBasicMaterial;
+  private halos?: THREE.Points;
+  private haloOn?: THREE.BufferAttribute;
+  private haloMat?: THREE.ShaderMaterial;
 
   constructor(physics: PhysicsWorld) {
     this.root.name = 'lights';
@@ -104,6 +151,11 @@ export class SiteLights {
     g.translate(x + nx * t, y, z + nz * t);
     this.add(g, f, c, 0xfff1c8);
     if (c !== this.photocell) this.spot(f, x + nx * 0.4, y, z + nz * 0.4, c);
+    else {
+      const p = new THREE.Vector3(x + nx * 0.12, y, z + nz * 0.12).applyMatrix4(f);
+      const g = new THREE.Vector3(x + nx * 1.6, y, z + nz * 1.6).applyMatrix4(f);
+      this.outs.push({ p, r: 4.5, s: 0.9, c, gx: g.x, gz: g.z });
+    }
   }
 
   /** Switch board on a wall (face along nx, nz), its pilot lamp on the circuit. Returns the board position (world). */
@@ -150,6 +202,9 @@ export class SiteLights {
       const l = new THREE.BoxGeometry(0.5, 0.02, 0.2);
       l.translate(sg * 1.62, top - 0.16, 0);
       this.add(l, f, this.photocell, 0xfff6e0);
+      const p = new THREE.Vector3(sg * 1.62, top - 0.2, 0).applyMatrix4(f);
+      const g = new THREE.Vector3(sg * 2.6, 0, 0).applyMatrix4(f);
+      this.outs.push({ p, r: 9, s: 2.6, c: this.photocell, gx: g.x, gz: g.z });
     }
   }
 
@@ -193,11 +248,80 @@ export class SiteLights {
       this.rotor.frustumCulled = false;
       this.root.add(this.rotor);
     }
+    this.buildGlow();
     for (let i = 0; i < 2; i++) {
       const l = new THREE.PointLight(0xfff4e6, 0, 9, 2);
       this.pool.push(l);
       this.root.add(l);
     }
+  }
+
+  private buildGlow(): void {
+    const n = this.outs.length;
+    if (!n) return;
+    const pg = new THREE.PlaneGeometry(1, 1);
+    pg.rotateX(-Math.PI / 2);
+    this.poolMat = new THREE.MeshBasicMaterial({
+      map: radialTexture(),
+      color: new THREE.Color(1.0, 0.8, 0.5),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.pools = new THREE.InstancedMesh(pg, this.poolMat, n);
+    const pos = new Float32Array(n * 3);
+    const size = new Float32Array(n);
+    this.outs.forEach((o, i) => {
+      const gy = this.ground ? this.ground(o.gx, o.gz) : o.p.y - 3;
+      this.pools!.setMatrixAt(i, this.m.compose(new THREE.Vector3(o.gx, gy + 0.08, o.gz), this.q.identity(), new THREE.Vector3(o.r * 2, 1, o.r * 2)));
+      this.pools!.setColorAt(i, new THREE.Color(0, 0, 0));
+      pos.set([o.p.x, o.p.y, o.p.z], i * 3);
+      size[i] = o.s;
+    });
+    this.pools.frustumCulled = false;
+    this.pools.renderOrder = 2;
+    this.pools.visible = false;
+    const hg = new THREE.BufferGeometry();
+    hg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    hg.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    this.haloOn = new THREE.BufferAttribute(new Float32Array(n), 1);
+    hg.setAttribute('aOn', this.haloOn);
+    this.haloMat = new THREE.ShaderMaterial({
+      vertexShader: HALO_VERT,
+      fragmentShader: HALO_FRAG,
+      uniforms: { uScale: { value: 800 } },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.halos = new THREE.Points(hg, this.haloMat);
+    this.halos.frustumCulled = false;
+    this.halos.renderOrder = 3;
+    this.halos.visible = false;
+    this.root.add(this.pools, this.halos);
+  }
+
+  /** Night glow per frame: pools and halos follow their circuits. fovDeg / viewportPx size the halos. */
+  nightGlow(fovDeg: number, viewportPx: number): void {
+    if (!this.pools || !this.halos) return;
+    let any = false;
+    const col = new THREE.Color();
+    this.outs.forEach((o, i) => {
+      const k = this.circuits[o.c].fade;
+      if (k > 0.01) any = true;
+      this.pools!.setColorAt(i, col.setScalar(k));
+      this.haloOn!.setX(i, k);
+    });
+    this.pools.instanceColor!.needsUpdate = true;
+    this.haloOn!.needsUpdate = true;
+    this.poolMat!.opacity = 0.55;
+    this.pools.visible = this.halos.visible = any;
+    this.haloMat!.uniforms.uScale.value = viewportPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
   }
 
   /** The nearest switch board within reach of p (world), or -1. */

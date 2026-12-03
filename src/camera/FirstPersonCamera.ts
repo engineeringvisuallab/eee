@@ -111,6 +111,11 @@ export class FirstPersonCamera implements FirstPersonMode {
     void dt;
   }
 
+  /** Settings: the normal lens of the eye view (degrees). */
+  setBaseFov(fov: number): void {
+    this.baseFov = fov;
+  }
+
   private setFov(fov: number): void {
     if (Math.abs(fov - this.fovNow) < 0.01) return;
     this.fovNow = fov;

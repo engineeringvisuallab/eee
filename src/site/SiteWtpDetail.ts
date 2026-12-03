@@ -4,6 +4,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SkyUniforms } from '../water/WaterMaterial';
 import { Batch } from './SiteIntake';
 import type { SiteWtp } from './SiteWtp';
+import { WtpFlow } from './WtpFlow';
 
 /**
  * Details on the SketchUp treatment block (all in model coordinates: y = 0 at RL +6.80, x from the filter end to the chemical
@@ -45,6 +46,14 @@ const WL_MIN = 2.95; // +9.75
 const TROUGH_BOT = 3.25; // +10.05
 const TROUGH_LIP = 3.97; // +10.77
 const EXPAND = 0.25; // bed expansion in the water wash (20 %)
+// filter run (declining head over the bed shown as the rising water level: constant rate, rising level control)
+const WL_START = 4.2; // clean bed level (+11.00)
+const HL_CLEAN = 0.35; // m, clean bed headloss
+const HL_MAX = 1.8; // m, terminal headloss: backwash (the level is then at the max +11.96)
+const RUN_DESIGN = 1800; // s of game time from clean to the terminal headloss at the design rate (about a day pressed)
+const RUN_MAX = 2100; // s: backwash by the clock even if the headloss is lower
+const Q_DESIGN = 1560 / 8; // m3/h a filter
+const NTU_LIMIT = 0.9; // filtrate turbidity: backwash on a breakthrough
 
 export type FilterState = 'filtering' | 'draining' | 'air scour' | 'water wash' | 'refill';
 const DURATION: Record<FilterState, number> = { filtering: Infinity, draining: 35, 'air scour': 50, 'water wash': 80, refill: 45 };
@@ -91,10 +100,12 @@ void main() {
   vec3 R = reflect(-V, N);
   vec3 sky = mix(uHorizon, uZenith, clamp(R.y, 0.0, 1.0));
   vec3 body = mix(uClear, uDirty, uTurb);
+  float dayK = clamp(dot(uZenith, vec3(0.3, 0.59, 0.11)) * 2.5, 0.06, 1.0); // dark water at night
+  body *= dayK;
   float foam = uChurn * smoothstep(0.5, 0.85, n(p * 7.0 + vec2(uTime * 2.0, -uTime * 1.3)) * 0.6 + n(p * 19.0 - uTime * 4.0) * 0.4);
   vec3 col = mix(body, sky, fr * 0.65);
   col += uSunColor * pow(max(dot(R, normalize(uSunDir)), 0.0), 180.0) * 1.5;
-  col = mix(col, vec3(0.86, 0.84, 0.78), foam * 0.85);
+  col = mix(col, vec3(0.86, 0.84, 0.78) * dayK, foam * 0.85);
   float a = max(mix(uOpacity, 0.97, uTurb), foam);
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
@@ -243,7 +254,18 @@ function rng(seed: number): () => number {
 class FilterBay {
   state: FilterState = 'filtering';
   t = 0;
-  level = WL_MAX;
+  level = WL_START;
+  /** headloss over the bed, m; run time since the last wash, s; flow through the bed, m3/h; filtrate turbidity, NTU */
+  hl = HL_CLEAN;
+  run = 0;
+  q = 0;
+  ntu = 0.2;
+  /** why a backwash is due ('' = not due) and since when (s of game time) */
+  due = '';
+  dueAt = 0;
+  washes = 0;
+  private level0 = WL_START;
+  private since = 999; // s since the filter came back to filtering (ripening)
   turb = 0.03;
   expand = 0;
   churn = 0;
@@ -338,26 +360,75 @@ class FilterBay {
     if (this.state !== 'filtering') return false;
     this.state = 'draining';
     this.t = 0;
+    this.level0 = this.level;
     return true;
   }
 
-  update(dt: number, time: number): void {
+  /** seconds left in the wash (all steps after this one) */
+  get washLeft(): number {
+    let t = DURATION[this.state] - this.t;
+    for (let s = NEXT[this.state]; s !== 'filtering'; s = NEXT[s]) t += DURATION[s];
+    return Math.max(0, t);
+  }
+
+  /** Start the run part way (so the filters do not all come due together). */
+  preRun(run: number): void {
+    this.run = run;
+    this.hl = HL_CLEAN + ((HL_MAX - HL_CLEAN) * run) / RUN_DESIGN;
+    this.level = this.levelFor(this.hl);
+  }
+
+  private levelFor(hl: number): number {
+    return WL_START + ((WL_MAX - WL_START) * Math.max(0, hl - HL_CLEAN)) / (HL_MAX - HL_CLEAN);
+  }
+
+  /** The filtering part of the run: headloss up with the load, the level with it, the filtrate turbidity; the reason a wash is due. */
+  private filter(dt: number, inTurb: number, now: number): void {
+    const load = this.q / Q_DESIGN;
+    if (this.q > 1) {
+      this.run += dt;
+      this.hl += (((HL_MAX - HL_CLEAN) / RUN_DESIGN) * load ** 1.5 * (0.6 + 0.8 * inTurb)) * dt;
+    }
+    this.since += dt;
+    const end = Math.max(0, (this.run / RUN_MAX - 0.8) / 0.2);
+    const ripen = 0.7 * Math.exp(-this.since / 45);
+    this.ntu = 0.18 + 0.1 * inTurb + 0.7 * end * end + ripen;
+    const target = this.levelFor(this.hl);
+    this.level += (target - this.level) * Math.min(1, dt * 0.5);
+    this.turb = 0.03 + 0.12 * Math.min(1, (this.hl - HL_CLEAN) / (HL_MAX - HL_CLEAN));
+    if (!this.due) {
+      const why = this.hl >= HL_MAX ? 'headloss' : this.run >= RUN_MAX ? 'run time' : this.ntu > NTU_LIMIT && this.since > 300 ? 'turbidity' : '';
+      if (why) {
+        this.due = why;
+        this.dueAt = now;
+      }
+    }
+  }
+
+  update(dt: number, time: number, inTurb = 0.3): void {
     this.t += dt;
     if (this.t >= DURATION[this.state]) {
       this.state = NEXT[this.state];
       this.t = 0;
+      if (this.state === 'filtering') {
+        // a clean bed: the run starts again
+        this.run = 0;
+        this.hl = HL_CLEAN;
+        this.due = '';
+        this.since = 0;
+        this.washes++;
+      }
     }
     const k = Math.min(1, this.t / DURATION[this.state]);
     const ease = (a: number, b: number, f: number) => a + (b - a) * f * f * (3 - 2 * f);
     let churn = 0;
     switch (this.state) {
       case 'filtering':
-        this.level = WL_MAX;
-        this.turb = Math.max(0.03, this.turb - dt * 0.01);
+        this.filter(dt, inTurb, time);
         this.expand = Math.max(0, this.expand - dt * 0.05);
         break;
       case 'draining': // the outlet valve open, the inlet shut: the water goes down through the bed to just over the sand
-        this.level = ease(WL_MAX, WL_MIN, k);
+        this.level = ease(this.level0, WL_MIN, k);
         break;
       case 'air scour': // air blower on: the bed boils, the dirt comes loose
         this.level = WL_MIN + 0.04 * Math.min(1, this.t / 4);
@@ -371,7 +442,7 @@ class FilterBay {
         if (this.level >= TROUGH_LIP) this.turb = Math.max(0.15, this.turb - dt * 0.008);
         break;
       case 'refill': // back to filtering: the inlet opens again, the water rises to the working level
-        this.level = ease(TROUGH_LIP + 0.03, WL_MAX, k);
+        this.level = ease(TROUGH_LIP + 0.03, WL_START, k);
         this.turb = Math.max(0.03, this.turb - dt * 0.004);
         this.expand = 0;
         break;
@@ -444,11 +515,16 @@ export class SiteWtpDetail {
   readonly filters: FilterBay[] = [];
   private time = { value: 0 };
   private gravelMeshes: THREE.Object3D[] = [];
-  /** Automatic backwash: one filter after the other, every `washEvery` seconds. */
+  /** Automatic backwash: a filter is washed when its headloss, run time or filtrate turbidity says so, one at a time. */
   auto = true;
-  washEvery = 240;
-  private nextWash = 25;
-  private washIdx = 0;
+  /** plant flow into the Parshall flume, m3/h (the plant control) */
+  flow = 1560;
+  /** raw water turbidity factor 0..1 (dirtier water clogs the filters sooner) */
+  inTurb = 0.3;
+  /** events for the SCADA log */
+  onEvent?: (text: string, alarm?: boolean) => void;
+  private flowSim?: WtpFlow;
+  private washQueue: number[] = [];
 
   constructor(model: THREE.Object3D, d: WtpDetailData, physics: PhysicsWorld, site: SiteWtp, sky: SkyUniforms) {
     this.local.name = 'wtp-detail';
@@ -459,8 +535,10 @@ export class SiteWtpDetail {
     const B = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
     this.buildRails(d, f, B);
     this.buildWalkways(d, f, B);
-    // basins
-    for (const bs of d.basins) {
+    // moving water from the Parshall flume to the filter inlet channel
+    this.flowSim = new WtpFlow(this.local, model, d, sky, this.time);
+    // basins (now drawn by WtpFlow with the flow; kept here only if the flow could not be built)
+    for (const bs of this.flowSim ? [] : d.basins) {
       const [x0, z0, x1, z1] = bs.r;
       const mat =
         bs.kind === 'floc'
@@ -498,11 +576,13 @@ export class SiteWtpDetail {
       site.label(fb.name, c.x, c.y, c.z);
     });
     B.finish(this.root);
+    // the filters part way into their runs, about 4 min apart, so the washes come in turn
+    this.filters.forEach((fb, i) => fb.preRun(Math.max(0, RUN_DESIGN - 60 - i * 225)));
     // ?wash=N: start the backwash of filter N at once (to watch it)
     const w = new URLSearchParams(location.search).get('wash');
     if (w !== null) {
-      this.washIdx = Math.max(0, Math.min(this.filters.length - 1, Number(w) || 0));
-      this.nextWash = 0;
+      const i = Math.max(0, Math.min(this.filters.length - 1, Number(w) || 0));
+      this.backwash(i);
       // &washt=S: and run S seconds of it straight away
       const t0 = Number(new URLSearchParams(location.search).get('washt') ?? 0);
       if (t0 > 0) {
@@ -589,10 +669,19 @@ export class SiteWtpDetail {
     this.local.add(rail);
   }
 
-  /** Start the backwash of filter i (0..7) if it is filtering and no other filter is being washed. */
+  /** Start the backwash of filter i (0..7) now, or queue it if another filter is being washed. */
   backwash(i: number): boolean {
-    if (this.filters.some((f) => f.state !== 'filtering')) return false;
-    return this.filters[i]?.start() ?? false;
+    const f = this.filters[i];
+    if (!f || f.state !== 'filtering') return false;
+    if (this.filters.some((x) => x.state !== 'filtering')) {
+      if (!this.washQueue.includes(i)) this.washQueue.push(i);
+      this.onEvent?.(`${f.name}: backwash queued`);
+      return true;
+    }
+    this.washQueue = this.washQueue.filter((x) => x !== i);
+    f.start();
+    this.onEvent?.(`${f.name}: backwash started (headloss ${f.hl.toFixed(2)} m, run ${(f.run / 60).toFixed(0)} min${f.due ? ', ' + f.due : ''})`);
+    return true;
   }
 
   /** U: the sand drawn see-through (its material is a "ground" one) and the gravel bed under it shown. */
@@ -602,13 +691,39 @@ export class SiteWtpDetail {
 
   update(dt: number, time: number): void {
     this.time.value = time;
-    if (this.auto) {
-      this.nextWash -= dt;
-      if (this.nextWash <= 0 && this.backwash(this.washIdx)) {
-        this.washIdx = (this.washIdx + 1) % this.filters.length;
-        this.nextWash = this.washEvery;
+    this.flowSim?.setFlow(this.flow);
+    // the flow shares out over the filters on line (a filter in its wash takes none)
+    const on = this.filters.filter((f) => f.state === 'filtering');
+    for (const f of this.filters) f.q = f.state === 'filtering' && on.length ? this.flow / on.length : 0;
+    // backwash: queued ones first, then (auto) the one longest due; never two at a time
+    const busy = this.filters.some((f) => f.state !== 'filtering');
+    if (!busy) {
+      if (this.washQueue.length) this.backwash(this.washQueue[0]);
+      else if (this.auto) {
+        const due = this.filters.filter((f) => f.due).sort((a, b) => a.dueAt - b.dueAt)[0];
+        if (due) {
+          this.onEvent?.(`${due.name}: backwash due (${due.due})`, due.due === 'turbidity');
+          this.backwash(this.filters.indexOf(due));
+        }
       }
     }
-    for (const f of this.filters) f.update(dt, time);
+    for (const f of this.filters) {
+      const was = f.state;
+      f.update(dt, time, this.inTurb);
+      if (was !== 'filtering' && f.state === 'filtering') this.onEvent?.(`${f.name}: back in service after the wash`);
+    }
+  }
+
+  /** Model point (x, y, z) in the coordinates of `root` (the site). */
+  sitePos(x: number, y: number, z: number, root: THREE.Object3D): THREE.Vector3 {
+    root.updateMatrixWorld(true);
+    return root.worldToLocal(this.local.localToWorld(new THREE.Vector3(x, y, z)));
+  }
+
+  /** Filtrate turbidity of the filters on line, flow-weighted (NTU). */
+  get filtrate(): number {
+    const on = this.filters.filter((f) => f.q > 0);
+    const q = on.reduce((a, f) => a + f.q, 0);
+    return q > 0 ? on.reduce((a, f) => a + f.ntu * f.q, 0) / q : 0;
   }
 }
