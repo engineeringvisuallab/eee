@@ -306,6 +306,31 @@ export class SiteEngine {
       }
     }
     // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
+    // raw water from the IPR pumping station to the Parshall flume (KWSP2-AWTP-YP-M-01; plan of the flume, WTP-M): the four
+    // pump mains drop into a buried DN600 header, which runs to the back of the flume box, rises there and splits into the
+    // two pipes that come in through the back wall of the inlet chamber
+    const iprOut = this.wtp.iprPump?.outlets ?? [];
+    if (pipes && this.wtpDetail && iprOut.length) {
+      const det = this.wtpDetail;
+      const sp = (x: number, y: number, z: number) => det.sitePos(x, y, z, root);
+      const foot = sp(52.75, 0, -16.4);
+      const bend = sp(58, 0, -16.4);
+      const hdr = [...iprOut].sort((a, b) => a.distanceTo(bend) - b.distanceTo(bend)).reverse();
+      const cover = 1.2;
+      pipes.lines = pipes.lines.filter((l) => !l.id.startsWith('flume-'));
+      pipes.lines.push({
+        id: 'flume-main', name: 'Raw water main IPR pumping station -> Parshall flume, DN600 steel', dn: 600, od: 0.61, material: 'steel', buried: true,
+        pts: [...hdr.map((p) => [p.x, p.z, cover]), [bend.x, bend.z, cover], [foot.x, foot.z, cover]],
+      });
+      const top = sp(52.75, 6.75, -16.4);
+      const gy = terrain.heightAt(foot.x, foot.z) - cover - 0.3;
+      pipes.lines.push({ id: 'flume-riser', name: 'Riser to the Parshall flume, DN600 steel', dn: 600, od: 0.61, material: 'steel', buried: false, pts: [[foot.x, gy, foot.z], [top.x, top.y, top.z]] });
+      for (const [i, z] of [-17.75, -15.05].entries()) {
+        const b = sp(52.75, 6.75, z);
+        const m = sp(51.6, 6.75, z);
+        pipes.lines.push({ id: `flume-in${i + 1}`, name: `Inlet pipe ${i + 1} to the flume inlet chamber, DN500 steel`, dn: 500, od: 0.51, material: 'steel', buried: false, pts: [[top.x, top.y, top.z], [b.x, b.y, b.z], [m.x, m.y, m.z]] });
+      }
+    }
     const sitePipes = pipes ? new SitePipes(pipes, terrain, physics, this.wtp) : undefined;
     if (sitePipes) root.add(sitePipes.root);
     // electrical: lights, fans and switch boards of the buildings, street light poles (L at a switch board)
@@ -417,7 +442,7 @@ export class SiteEngine {
       add(at('BP-1'), { title: '10. Chemical and chlorine building', text: 'This building stores and doses the chemicals: coagulant for the flash mixer and chlorine for disinfection. Dosing pumps are paced to the plant flow.', dist: 26, el: 30, az: 250, box: [4, 3, 4] });
       if (cwrAt) add(V(cwrAt.x, plan.pad + 2, cwrAt.z), { title: '11. Clear water reservoir', text: 'The filtered and chlorinated water is stored in the clear water reservoir. It gives chlorine time to act and balances the steady plant output against the changing town demand.', dist: 60, el: 38, az: 160 });
       add(at('DPU-2'), { title: '12. Distribution pump house', text: 'The distribution pumps take water from the reservoir and push it into the town network and up to the overhead tank. Two pumps run, the third starts when the demand is high.', dist: 18, el: 25, az: 100, box: [5, 3, 4] });
-      add(at('GEN-1'), { title: '13. Electrical room and generator', text: 'The plant is fed at eleven kilovolts through a vacuum circuit breaker and a transformer. When the grid fails, the standby diesel generator starts automatically and keeps the pumps running.', dist: 20, el: 25, az: 240, box: [5, 2.5, 3] });
+      add(at('GEN-1'), { title: '13. Electrical room and generator', text: 'The plant is fed at eleven kilovolts through a vacuum circuit breaker in the electrical control room and the transformer next to it. The standby diesel generator has a room of its own beside them: when the grid fails, it starts automatically and keeps the pumps running.', dist: 20, el: 25, az: 240, box: [5, 2.5, 3] });
       if (plan.oht) add(V(plan.oht.x, plan.pad + 29.5, plan.oht.z), { title: '14. Overhead tank', text: 'The overhead tank holds four hundred cubic metres on a thirty metre staging. Its height gives steady pressure to the town. A motorized inlet valve closes when the tank is full.', dist: 70, el: 18, az: 200, box: [6, 5, 6] });
       add(at('CL-1'), { title: '15. Chlorination', text: 'A gas chlorinator adds a final dose of chlorine to the water going to the town, so that it stays safe all the way to the consumers taps.', dist: 16, el: 25, az: 60, box: [2.5, 2, 2.5] });
       if (adminRect && this.admin) add(V(adminRect.x, plan.pad + 5, adminRect.z), { title: '16. Administration and SCADA', text: 'Everything you have seen is monitored and controlled from the SCADA room in the administration building. Thank you for joining the tour of the Afilgate water supply.', dist: 55, el: 30, az: 180 });
@@ -508,7 +533,7 @@ export class SiteEngine {
         ['Treatment units', 'flume, flocculators, settlers, filters', { p: tc, r: 26 , inside: true }],
         ['Chemical building', 'coagulant + chlorine dosing', { p: at('BP-1'), r: 9 , inside: true }],
         ['CWR + pump house', 'clear water reservoir, distribution pumps', { p: at('DPU-2') ?? (cwrAt && V(cwrAt.x, 0, cwrAt.z)), r: 10 , inside: true }],
-        ['Electrical room', '11 kV breaker, transformer, generator', { p: at('GEN-1'), r: 9 , inside: true }],
+        ['Electrical + generator rooms', '11 kV breaker, transformer, standby genset', { p: at('VCB-1') ?? at('GEN-1'), r: 9, inside: true }],
         ['Overhead tank', 'OHT 400 m3 + chlorination', { p: plan.oht && V(plan.oht.x, 0, plan.oht.z), r: 12 , inside: true }],
         ['Admin building', 'SCADA control room', { p: adminRect && V(adminRect.x, 0, adminRect.z), r: adminRect ? Math.max(adminRect.w, adminRect.d) / 2 + 4 : 0 , inside: true }],
       ];

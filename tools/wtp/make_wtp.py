@@ -44,7 +44,7 @@ S.append(rect('generator', 'Generator room', 'building', 82.0, 123.2, 7.5, 8.4, 
 S.append(rect('electrical', 'Electrical control room', 'building', 94.1, 124.3, 13.3, 5.6, h=4.5, floors=1, color=0xcfd8c8))
 S.append(rect('cwr', 'Clear water reservoir', 'cwr', 91.8, 138.2, 25.5, 25.0, h=1.2))
 S.append(rect('pumphouse', 'Pump house', 'building', 93.5, 161.7, 25.5, 23.0, h=7.5, floors=1, color=0xe3dccb))
-S.append(rect('fm-chamber', 'Flow meter chamber', 'chamber', 95.4, 176.5, 3.0, 2.3, h=0.8))
+S.append(rect('fm-chamber', 'Flow meter chamber', 'chamber', 94.2, 183.6, 3.2, 3.5, h=0.8))  # latest layout W-06 p59
 S.append(rect('valve-chamber', 'Gate valve chamber', 'chamber', 104.6, 186.1, 3.5, 3.5, h=0.8))
 S.append(rect('chlorination', 'Portable chlorination room', 'building', 88.9, 186.5, 2.6, 2.8, h=2.8, floors=1, color=0xeeeeb0))
 S.append(rect('water-atm', 'Water ATM', 'building', 97.5, 190.0, 5.2, 5.2, h=3.2, floors=1, color=0xc9a6c6))
