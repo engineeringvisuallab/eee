@@ -1,11 +1,11 @@
-import type { Area, Device, PlantControl } from './PlantControl';
+import { VERB, type Area, type Device, type PlantControl } from './PlantControl';
 import type { SiteLights } from './SiteLights';
 
 /**
  * The SCADA operator panel (opened with O at an operator desk in the SCADA room): plant flows and levels, every device with its
  * state, start / stop (open / close) and auto / manual, filter backwash, the lighting circuits and the event list.
  */
-const AREAS: Area[] = ['Intake', 'Raw water main', 'IPR pumping station', 'Chemical / chlorine', 'Distribution'];
+const AREAS: Area[] = ['Intake', 'Raw water main', 'IPR pumping station', 'Chemical / chlorine', 'Distribution', 'Power'];
 
 export class ScadaPanel {
   readonly el: HTMLDivElement;
@@ -82,10 +82,10 @@ export class ScadaPanel {
   }
 
   private row(d: Device, i: number): string {
-    const valve = d.kind === 'valve' || d.kind === 'gate';
     const w = this.plant.word(d);
-    const cls = d.tripped ? 'tr' : d.f >= 0.5 ? 'on' : 'off';
-    const act = d.on ? (valve ? 'Close' : 'Stop') : valve ? 'Open' : 'Start';
+    const cls = d.tripped || w === 'NO POWER' ? 'tr' : d.f >= 0.5 ? 'on' : 'off';
+    const v = VERB[d.kind][d.on ? 1 : 0];
+    const act = v[0].toUpperCase() + v.slice(1);
     return `<tr><td>${d.tag}</td><td class="n">${d.name}</td><td class="${cls}">${w}${d.tripped ? ' · ' + d.tripped : ''}</td><td><button class="b" data-k="cmd:${i}">${act}</button></td><td><button class="b ${d.auto ? 'a' : ''}" data-k="auto:${i}">${d.auto ? 'Auto' : 'Manual'}</button></td></tr>`;
   }
 
@@ -103,7 +103,8 @@ export class ScadaPanel {
       k('CWR level', `${s.cwr.toFixed(2)} m (HWL +7.20)`) +
       k('Distribution', `${s.qOut.toFixed(0)} m³/h`) +
       k('Town demand', `${s.qTown.toFixed(0)} m³/h`) +
-      k('OHT level', `+${s.oht.toFixed(2)} (LWL +29.30, HWL +34.30)`);
+      k('OHT level', `+${s.oht.toFixed(2)} (LWL +29.30, HWL +34.30)`) +
+      k('CWR power', `${s.power}${s.grid ? '' : ' · grid down (load shedding)'}`);
     const devs = this.plant.devices;
     this.body.innerHTML = AREAS.map((a) => {
       const rows = devs.map((d, i) => (d.area === a ? this.row(d, i) : '')).join('');

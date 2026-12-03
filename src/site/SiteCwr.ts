@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SiteTerrain } from './SiteTerrain';
+import type { SiteLights } from './SiteLights';
 import { Batch } from './SiteIntake';
 import type { SiteWtp, WtpPlan } from './SiteWtp';
 
@@ -40,6 +41,14 @@ const PZ = 5.7;
 const PFLOOR = 0.5;
 const PROOF = 10.5; // GL 6.5 + 4.0
 
+// electrical, transformer & generator room (KWSP2-AFIL-ELEC-A-01 p121, door / window schedule p122; lighting p116): 12.3 x 4.1 m
+// against the -z end wall of the reservoir (general layout p93), grid 1 (control room) inside, grid 4 (generator) on the road side
+const EX0 = -5.2; // outside face at grid 1
+const EZ1 = -HZ; // the reservoir wall is the back (A) wall
+const EZ0 = -HZ - 4.4; // outside face of the B wall
+const EF = 6.5 + 0.45; // floor
+const ER = 6.5 + 3.55; // ceiling (slab soffit)
+
 export interface CwrAt {
   x: number;
   z: number;
@@ -69,7 +78,7 @@ export class SiteCwr {
   private water: THREE.Mesh;
   readonly frame: THREE.Matrix4;
   /** pumps and valves for the plant control (world positions) and their visual hooks */
-  readonly parts: { tag: string; name: string; kind: 'pump' | 'valve'; at: THREE.Vector3; on: boolean; auto: boolean }[] = [];
+  readonly parts: { tag: string; name: string; kind: 'pump' | 'valve' | 'breaker' | 'genset'; at: THREE.Vector3; on: boolean; auto: boolean; area?: 'Power' }[] = [];
   readonly hooks: Record<string, (f: number, dt: number) => void> = {};
 
   constructor(
@@ -87,7 +96,9 @@ export class SiteCwr {
     this.stair1();
     this.pumps();
     this.yard();
+    this.elecRoom();
     this.B.finish(this.root);
+    this.root.add(this.smoke);
     // the ROOF mesh is see-through with U
     this.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
@@ -99,6 +110,10 @@ export class SiteCwr {
     site.label('Clear water reservoir 5000 m³', c.x, ROOF_Y[1] + 4, c.z);
     const p = new THREE.Vector3((PX0 + PX1) / 2, 0, 0).applyMatrix4(this.f);
     site.label('Distribution pump house', p.x, PROOF + 2.5, p.z);
+    const e = new THREE.Vector3(EX0 + 3.5, 0, EZ1 - 2.2).applyMatrix4(this.f);
+    site.label('Electrical control room', e.x, ER + 2.0, e.z);
+    const t = new THREE.Vector3(EX0 + 12.3 - 3.6, 0, EZ1 - 2.2).applyMatrix4(this.f);
+    site.label('Transformer & generator room', t.x, ER + 3.2, t.z);
   }
 
   /** box from (x0, y0, z0) to (x1, y1, z1) in the frame */
@@ -431,6 +446,152 @@ export class SiteCwr {
     const fm = P(350, 300, 3.7, r4);
     this.B.box(this.f, fm.x - 0.9, fm.y - 0.6, fm.z - 1.6, 1.8, 0.15, 3.2, RCC, false);
     this.valveBody(fm, r4, 'z', 0xdddddd);
+  }
+
+  // ------------------------------------------------------------------ electrical, transformer & generator room (p121, p116)
+  private smoke = new THREE.Group();
+  private puffs: THREE.Mesh[] = [];
+
+  private elecRoom(): void {
+    const GL = 6.5;
+    const X1 = EX0 + 12.3;
+    const t = 0.25;
+    const W = 0xe7e1d3;
+    const GRILL = 0x6b7378;
+    // plinth and floor, walls (the reservoir wall is the A wall), partitions, roof slab with a 450 overhang
+    this.box(EX0, GL - 0.2, EZ0, X1, EF, EZ1, 0x9a968c);
+    this.box(EX0, EF, EZ0, EX0 + t, ER, EZ1, W); // grid 1 end
+    this.box(X1 - t, EF, EZ0, X1, ER, EZ1, W); // grid 4 end
+    // B wall with: control room door 1400 (double leaf), window W1, transformer gate, generator gate (collapsible grills)
+    const xs = (a: number) => EX0 + a;
+    const holes: [number, number, number][] = [
+      [xs(1.9), xs(3.3), EF + 2.1], // door D1
+      [xs(5.0), xs(6.2), EF + 2.15], // W1 (sill 800)
+      [xs(7.55), xs(9.35), EF + 2.4], // transformer room grill gate
+      [xs(9.95), xs(11.85), EF + 2.4], // generator room grill gate
+    ];
+    let x = EX0;
+    for (const [a, b, top] of holes) {
+      this.box(x, EF, EZ0, a, ER, EZ0 + t, W);
+      this.box(a, top, EZ0, b, ER, EZ0 + t, W);
+      x = b;
+    }
+    this.box(x, EF, EZ0, X1, ER, EZ0 + t, W);
+    // W1 window: sill wall, glass, louvre over the gates
+    this.box(xs(5.0), EF, EZ0, xs(6.2), EF + 0.8, EZ0 + t, W);
+    this.box(xs(5.0), EF + 0.8, EZ0 + 0.1, xs(6.2), EF + 2.15, EZ0 + 0.14, GLASS);
+    // partitions (125 brick) between the rooms; transformer | generator
+    this.box(xs(7.2), EF, EZ0 + t, xs(7.325), ER, EZ1, W);
+    this.box(xs(9.625), EF, EZ0 + t, xs(9.75), ER, EZ1, W);
+    this.box(EX0 - 0.45, ER, EZ0 - 0.45, X1 + 0.45, ER + 0.15, EZ1 + 0.25, RCC);
+    this.box(EX0, ROOF_Y[1], EZ1, X1, ER, EZ1 + 0.25, W); // the A wall goes on over the reservoir wall up to the slab
+    // end windows W1 (grid 1, grid 4)
+    for (const [wx, n] of [[EX0, -1], [X1, 1]] as const) this.box(wx - (n > 0 ? 0.02 : -0.02) - 0.02, EF + 0.8, EZ1 - 2.8, wx + 0.02, EF + 2.15, EZ1 - 1.6, GLASS, false);
+    // the door leaves stand open, the collapsible grills folded to the sides
+    this.box(xs(1.9), EF, EZ0 - 0.72, xs(1.94), EF + 2.1, EZ0, 0x6d5a45, false);
+    this.box(xs(3.26), EF, EZ0 - 0.72, xs(3.3), EF + 2.1, EZ0, 0x6d5a45, false);
+    for (const [a, b] of [[7.55, 9.35], [9.95, 11.85]]) {
+      this.box(xs(a), EF, EZ0 + 0.05, xs(a + 0.25), EF + 2.4, EZ0 + 0.2, GRILL, false);
+      this.box(xs(b - 0.25), EF, EZ0 + 0.05, xs(b), EF + 2.4, EZ0 + 0.2, GRILL, false);
+      for (let k = 0; k < 6; k++) this.box(xs(a + 0.1 + k * ((b - a - 0.2) / 5)) - 0.015, EF + 2.45, EZ0 + 0.06, xs(a + 0.1 + k * ((b - a - 0.2) / 5)) + 0.015, ER - 0.15, EZ0 + 0.2, GRILL, false);
+    }
+    // lobby with a step (grid 1 side) and the ramp to the transformer / generator gates
+    this.box(xs(0.4), GL - 0.2, EZ0 - 1.5, xs(3.4), GL + 0.3, EZ0, 0xa9a59b);
+    this.box(xs(0.4), GL - 0.2, EZ0 - 1.8, xs(3.4), GL + 0.15, EZ0 - 1.5, 0xa9a59b);
+    for (let k = 0; k < 3; k++) this.box(xs(7.2), GL - 0.2, EZ0 - 1.5 + k * 0.5, X1, GL + 0.15 * (k + 1), EZ0 - 1.0 + k * 0.5, 0xa9a59b);
+    // ---- control room: LT panel line on the cable trench (p116), panel names on the fronts
+    const PZc = EZ1 - 1.6; // panel back
+    const names = ['LT incomer', 'ATS', 'PFI', 'MCC DPU-1', 'MCC DPU-2', 'MCC DPU-3', 'DB-PR / DB-CR', 'PLC / RTU'];
+    this.box(xs(0.6), EF - 0.02, PZc - 1.4, xs(6.9), EF + 0.005, PZc + 0.1, DARK, false); // chequered plate over the trench
+    names.forEach((_, i) => {
+      const x0 = xs(0.6 + i * 0.78);
+      this.box(x0, EF, PZc - 0.6, x0 + 0.76, EF + 2.1, PZc, 0xcfd3cf);
+      this.box(x0 + 0.05, EF + 0.1, PZc - 0.605, x0 + 0.71, EF + 2.0, PZc - 0.6, 0xbfc4c0, false); // door
+      this.box(x0 + 0.2, EF + 1.5, PZc - 0.62, x0 + 0.56, EF + 1.8, PZc - 0.6, 0x202428, false); // meter / display
+      for (let k = 0; k < 3; k++) this.box(x0 + 0.18 + k * 0.17, EF + 1.32, PZc - 0.63, x0 + 0.26 + k * 0.17, EF + 1.4, PZc - 0.6, [0xff4030, 0xf0c030, 0x40d060][k], false);
+      this.box(x0 + 0.62, EF + 0.9, PZc - 0.64, x0 + 0.66, EF + 1.2, PZc - 0.6, 0x303030, false); // handle
+    });
+    this.box(xs(0.55), EF + 2.1, PZc - 0.65, xs(6.95), EF + 2.18, PZc, 0x8c9296, false); // panel top
+    // ---- transformer room: 11 / 0.415 kV oil type transformer on rails (radiators, HT / LT bushings, conservator)
+    const tx = xs(8.45);
+    const tz = EZ1 - 2.2;
+    const TR = 0x5d7a6a;
+    for (const dx of [-0.4, 0.4]) this.box(tx + dx - 0.04, EF, tz - 1.0, tx + dx + 0.04, EF + 0.12, tz + 1.0, DARK);
+    this.box(tx - 0.55, EF + 0.12, tz - 0.7, tx + 0.55, EF + 1.6, tz + 0.7, TR);
+    for (const sz of [-1, 1]) for (let k = 0; k < 6; k++) this.box(tx - 0.5 + k * 0.2, EF + 0.3, tz + sz * 0.7, tx - 0.46 + k * 0.2, EF + 1.45, tz + sz * 0.98, TR, false);
+    for (let k = 0; k < 3; k++) {
+      const hb = new THREE.CylinderGeometry(0.05, 0.07, 0.45, 8);
+      hb.translate(tx - 0.3 + k * 0.3, EF + 1.6 + 0.225, tz - 0.35);
+      this.B.mesh(hb.applyMatrix4(this.f), 0xb9653c);
+      const lb = new THREE.CylinderGeometry(0.04, 0.05, 0.25, 8);
+      lb.translate(tx - 0.3 + k * 0.3, EF + 1.6 + 0.125, tz + 0.35);
+      this.B.mesh(lb.applyMatrix4(this.f), 0xd8d0c0);
+    }
+    const con = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 12);
+    con.rotateZ(Math.PI / 2);
+    con.translate(tx, EF + 2.0, tz + 0.1);
+    this.B.mesh(con.applyMatrix4(this.f), TR);
+    // HT cable box on the wall, LT bus duct up to the partition and through to the control room
+    this.box(xs(7.33), EF + 2.4, tz - 0.3, xs(7.33) + 0.06, ER, tz + 0.3, DARK, false);
+    // ---- generator room: canopy diesel generator set on its base, exhaust (silencer) up through the roof, day tank
+    const gx = xs(10.9);
+    const gz = EZ1 - 2.1;
+    this.box(gx - 0.75, EF, gz - 1.8, gx + 0.75, EF + 0.15, gz + 1.8, DARK);
+    this.box(gx - 0.65, EF + 0.15, gz - 1.7, gx + 0.65, EF + 1.95, gz + 1.7, 0xd9a521);
+    for (let k = 0; k < 8; k++) this.box(gx - 0.66, EF + 0.5 + k * 0.15, gz + 0.9, gx - 0.65, EF + 0.56 + k * 0.15, gz + 1.6, 0x3a3a3a, false); // louvres
+    this.box(gx + 0.66, EF + 0.9, gz - 1.2, gx + 0.68, EF + 1.5, gz - 0.6, 0x1c2a33, false); // control panel window
+    const ex = new THREE.CylinderGeometry(0.09, 0.09, ER + 1.4 - (EF + 1.95), 10);
+    ex.translate(gx, (ER + 1.4 + EF + 1.95) / 2, gz - 1.2);
+    this.B.mesh(ex.applyMatrix4(this.f), 0x6e6e6e);
+    const sil = new THREE.CylinderGeometry(0.2, 0.2, 0.9, 12);
+    sil.translate(gx, ER + 0.8, gz - 1.2);
+    this.B.mesh(sil.applyMatrix4(this.f), 0x6e6e6e);
+    this.box(xs(11.6), EF, EZ1 - 0.9, xs(12.0), EF + 1.0, EZ1 - 0.2, 0x9c4a3a); // day tank
+    // exhaust smoke (shown while GEN-1 runs)
+    const top = new THREE.Vector3(gx, ER + 1.45, gz - 1.2).applyMatrix4(this.f);
+    const pm = new THREE.MeshBasicMaterial({ color: 0x4a4a4a, transparent: true, opacity: 0.35, depthWrite: false });
+    for (let k = 0; k < 6; k++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), pm);
+      m.position.copy(top);
+      m.userData.k = k;
+      this.puffs.push(m);
+      this.smoke.add(m);
+    }
+    this.smoke.visible = false;
+    const puffT = { t: 0 };
+    this.hooks['GEN-1'] = (f, dt) => {
+      this.smoke.visible = f > 0.3;
+      if (!this.smoke.visible) return;
+      puffT.t += dt;
+      for (const m of this.puffs) {
+        const a = (puffT.t * 0.5 + m.userData.k / 6) % 1;
+        m.position.set(top.x + a * 1.2, top.y + a * 3.0, top.z + a * 0.6);
+        m.scale.setScalar(0.5 + a * 2.0);
+      }
+    };
+    // devices: the HT vacuum circuit breaker (in the control room, on the incomer) and the generator
+    this.parts.push({ tag: 'VCB-1', name: '11 kV vacuum circuit breaker (grid incomer)', kind: 'breaker', at: new THREE.Vector3(xs(0.98), EF + 1.0, PZc - 0.9).applyMatrix4(this.f), on: true, auto: false, area: 'Power' });
+    this.parts.push({ tag: 'GEN-1', name: 'Diesel generator set (standby, ATS)', kind: 'genset', at: new THREE.Vector3(gx, EF + 1.0, EZ0 + 0.6).applyMatrix4(this.f), on: false, auto: true, area: 'Power' });
+  }
+
+  /** Lights, fans and switch boards: pump room and the electrical building (lighting layout p116). */
+  wire(net: SiteLights): void {
+    const f = this.f;
+    const xs = (a: number) => EX0 + a;
+    const cr = net.circuit('Electrical control room DB-CR', null);
+    net.circuits[cr].pos = net.board(f, xs(3.55), EF + 1.35, EZ0 + 0.25, 0, 1, cr);
+    for (const x of [1.5, 3.5, 5.5]) for (const z of [EZ1 - 0.6, EZ0 + 1.0]) net.tube(f, xs(x), ER, z, 'x', cr);
+    net.fan(f, xs(2.0), ER, EZ0 + 1.2, cr);
+    net.fan(f, xs(5.0), ER, EZ0 + 1.2, cr);
+    const tg = net.circuit('Transformer / generator room', null);
+    net.circuits[tg].pos = net.board(f, xs(9.85), EF + 1.35, EZ0 + 0.25, 0, 1, tg);
+    for (const x of [8.45, 10.9]) net.tube(f, xs(x), ER, EZ1 - 2.2, 'z', tg);
+    for (const x of [2.5, 8.45, 10.9]) net.bulkhead(f, xs(x), EF + 2.7, EZ0 - 0.02, 0, -1, net.photocell);
+    // pump room (p116: 3 x 2 tubes on the ceiling, bulkheads, exhaust fans)
+    const pr = net.circuit('Pump room DB-PR', null);
+    net.circuits[pr].pos = net.board(f, PX1 - 0.02, 6.5 + 1.35, 1.5, -1, 0, pr);
+    for (const z of [-3.6, 0, 3.6]) for (const x of [PX0 + 2.0, PX0 + 5.2]) net.tube(f, x, PROOF - 0.2, z, 'x', pr);
+    net.bulkhead(f, PX1 + 0.02, 6.5 + 3.0, 3.6, 1, 0, net.photocell);
   }
 
   // ------------------------------------------------------------------ water (level from the plant balance)

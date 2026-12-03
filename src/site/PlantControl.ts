@@ -8,8 +8,11 @@ import * as THREE from 'three';
  * A device is worked on site (walk up to it, O) or from the SCADA room (the panel, O at an operator desk). A device the operator
  * works goes to manual; "Auto" gives it back to the automation.
  */
-export type DevKind = 'pump' | 'valve' | 'gate' | 'scraper' | 'rake' | 'mixer';
-export type Area = 'Intake' | 'Raw water main' | 'IPR pumping station' | 'Chemical / chlorine' | 'Filters' | 'Distribution';
+export type DevKind = 'pump' | 'valve' | 'gate' | 'scraper' | 'rake' | 'mixer' | 'breaker' | 'genset';
+
+/** valves and gates open / close; a breaker closes (on) / opens; the rest start / stop */
+export const isValve = (k: DevKind): boolean => k === 'valve' || k === 'gate';
+export type Area = 'Intake' | 'Raw water main' | 'IPR pumping station' | 'Chemical / chlorine' | 'Filters' | 'Distribution' | 'Power';
 
 export interface Device {
   tag: string;
@@ -45,6 +48,9 @@ export interface PlantState {
   /** overhead tank level over the ground (LWL 29.30, HWL 34.30) and the town demand from the network */
   oht: number;
   qTown: number;
+  /** 11 kV grid at the CWR (load shedding now and then), the supply of the CWR site: grid, generator or none */
+  grid: boolean;
+  power: 'Grid' | 'Generator' | 'None';
 }
 
 const OPEN_WORD: Record<DevKind, [string, string]> = {
@@ -54,16 +60,42 @@ const OPEN_WORD: Record<DevKind, [string, string]> = {
   rake: ['RUNNING', 'STOPPED'],
   valve: ['OPEN', 'CLOSED'],
   gate: ['OPEN', 'CLOSED'],
+  breaker: ['CLOSED', 'OPEN'],
+  genset: ['RUNNING', 'STOPPED'],
+};
+const MOVING: Record<DevKind, [string, string]> = {
+  pump: ['STARTING', 'STOPPING'],
+  mixer: ['STARTING', 'STOPPING'],
+  scraper: ['STARTING', 'STOPPING'],
+  rake: ['STARTING', 'STOPPING'],
+  valve: ['OPENING', 'CLOSING'],
+  gate: ['OPENING', 'CLOSING'],
+  breaker: ['CLOSING', 'OPENING'],
+  genset: ['STARTING', 'STOPPING'],
+};
+/** the operator's verb for switching on / off */
+export const VERB: Record<DevKind, [string, string]> = {
+  pump: ['start', 'stop'],
+  mixer: ['start', 'stop'],
+  scraper: ['start', 'stop'],
+  rake: ['start', 'stop'],
+  valve: ['open', 'close'],
+  gate: ['open', 'close'],
+  breaker: ['close', 'open'],
+  genset: ['start', 'stop'],
 };
 
 export class PlantControl {
   readonly root = new THREE.Group();
   readonly devices: Device[] = [];
   readonly events: { t: number; text: string; alarm: boolean }[] = [];
-  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0, cwr: 5.5, qOut: 0, oht: 32.0, qTown: 0 };
+  readonly state: PlantState = { qIntake: 0, qMain: 0, qIprIn: 0, qIpr: 0, qWtp: 0, sump: 4.5, ipr: 3.0, cwr: 5.5, qOut: 0, oht: 32.0, qTown: 0, grid: true, power: 'Grid' };
   private lamps?: THREE.InstancedMesh;
   private near = -1;
   private time = 0;
+  private noMainsT = 0;
+  private mainsT = 0;
+  private wasMains = true;
   private rotT = 0;
   private col = new THREE.Color();
   private m = new THREE.Matrix4();
@@ -89,7 +121,8 @@ export class PlantControl {
   word(d: Device): string {
     if (d.tripped) return 'TRIPPED';
     const [a, b] = OPEN_WORD[d.kind];
-    if (d.f > 0.02 && d.f < 0.98) return d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'OPENING' : 'STARTING') : d.kind === 'valve' || d.kind === 'gate' ? 'CLOSING' : 'STOPPING';
+    if (d.on && !this.powered(d) && !isValve(d.kind)) return 'NO POWER';
+    if (d.f > 0.02 && d.f < 0.98) return MOVING[d.kind][d.on ? 0 : 1];
     return d.f >= 0.5 ? a : b;
   }
 
@@ -97,7 +130,7 @@ export class PlantControl {
   command(d: Device, on: boolean): void {
     d.auto = false;
     if (d.tripped && on) d.tripped = '';
-    if (d.on !== on) this.log(`${d.tag} ${on ? (d.kind === 'valve' || d.kind === 'gate' ? 'open' : 'start') : d.kind === 'valve' || d.kind === 'gate' ? 'close' : 'stop'} (operator)`);
+    if (d.on !== on) this.log(`${d.tag} ${VERB[d.kind][on ? 0 : 1]} (operator)`);
     d.on = on;
   }
 
@@ -145,6 +178,11 @@ export class PlantControl {
 
   private runningOf(tags: string[]): number {
     return Math.max(2, tags.filter((t) => this.get(t)?.on).length);
+  }
+
+  /** a device of the CWR site (distribution) needs the site's power; the breaker and the generator themselves do not */
+  powered(d: Device): boolean {
+    return d.area !== 'Distribution' || this.state.power !== 'None';
   }
 
   private rotate(tags: string[]): void {
@@ -196,6 +234,34 @@ export class PlantControl {
       const mv = g(`MV-${i + 1}`);
       if (mv?.auto) mv.on = !!g(t)?.on;
     });
+    // power at the CWR site: load shedding (3 min in every 25 min) on the 11 kV grid; the generator starts on its own 8 s after
+    // the grid goes (the ATS changes over once it runs), stops 60 s after the grid is back
+    st.grid = this.time % 1500 < 1320 || this.time < 600;
+    const vcb = g('VCB-1');
+    const mains = st.grid && (vcb ? vcb.f > 0.5 : true);
+    const gen = g('GEN-1');
+    if (mains) {
+      this.noMainsT = 0;
+      this.mainsT += dt;
+    } else {
+      this.noMainsT += dt;
+      this.mainsT = 0;
+    }
+    if (mains !== this.wasMains) {
+      this.log(mains ? 'grid power back at the CWR' : st.grid ? 'VCB-1 open: no grid power at the CWR' : 'grid failure (load shedding) at the CWR', !mains);
+      this.wasMains = mains;
+    }
+    if (gen?.auto) {
+      if (!mains && this.noMainsT > 8 && !gen.on) {
+        gen.on = true;
+        this.log('GEN-1 started (auto, grid failure)');
+      }
+      if (mains && this.mainsT > 60 && gen.on) {
+        gen.on = false;
+        this.log('GEN-1 stopped (auto, grid back)');
+      }
+    }
+    st.power = mains ? 'Grid' : gen && gen.f > 0.95 && gen.on ? 'Generator' : 'None';
     // post-chlorination at the distribution main: doses while the distribution pumps deliver
     const cl = g('CL-1');
     if (cl?.auto) cl.on = st.qOut > 1;
@@ -276,7 +342,9 @@ export class PlantControl {
     this.auto(dt);
     this.balance(dt);
     for (const d of this.devices) {
-      const want = d.on ? 1 : 0;
+      // with no power at the CWR site the motors there run down and the motorized valves stay where they are
+      const handValve = d.tag.startsWith('SV-') || d.tag === 'OHT-DV';
+      const want = this.powered(d) || handValve ? (d.on ? 1 : 0) : isValve(d.kind) ? d.f : 0;
       if (want > d.f) d.f = Math.min(1, d.f + d.rate * dt);
       else if (want < d.f) d.f = Math.max(0, d.f - d.rate * dt);
       d.set?.(d.f, dt);
@@ -297,7 +365,7 @@ export class PlantControl {
       const d = this.devices[best];
       if (press) {
         this.command(d, !d.on);
-        msg = `⚙ ${d.tag} ${d.name}: ${d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'opening' : 'starting') : d.kind === 'valve' || d.kind === 'gate' ? 'closing' : 'stopping'} (manual — Auto from the SCADA room)`;
+        msg = `⚙ ${d.tag} ${d.name}: ${MOVING[d.kind][d.on ? 0 : 1].toLowerCase()} (manual — Auto from the SCADA room)`;
       } else if (best !== this.near) msg = `⚙ ${d.tag} ${d.name}: ${this.word(d)}${d.auto ? ' (auto)' : ' (manual)'} — press O to ${d.on ? (d.kind === 'valve' || d.kind === 'gate' ? 'close' : 'stop') : d.kind === 'valve' || d.kind === 'gate' ? 'open' : 'start'}`;
     }
     this.near = best;

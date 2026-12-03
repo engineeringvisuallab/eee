@@ -140,7 +140,7 @@ export class SiteEngine {
     // package 7: the clear water reservoir with the distribution pump house replaces the two plain blocks of the layout
     const cwrAt = cwrPlace(plan);
     if (cwrAt) {
-      plan.detailed = [...(plan.detailed ?? []), 'cwr', 'pumphouse', 'oht', 'chlorination'];
+      plan.detailed = [...(plan.detailed ?? []), 'cwr', 'pumphouse', 'oht', 'chlorination', 'electrical', 'generator'];
       shapeCwrGround(terrain, cwrAt);
     }
     shapeWtpGround(terrain, intake);
@@ -297,6 +297,7 @@ export class SiteEngine {
     this.lights = new SiteLights(physics);
     this.admin?.wire(this.lights);
     this.chemical?.wire(this.lights);
+    this.cwr?.wire(this.lights);
     for (const [x, z, yaw] of street?.poles ?? []) this.lights.pole(x, z, yaw, terrain, street!.height);
     this.lights.finish();
     root.add(this.lights.root);
@@ -326,7 +327,7 @@ export class SiteEngine {
       });
     }
     const cwr = this.cwr;
-    for (const pt of cwr?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'Distribution', kind: pt.kind, pos: pt.at, on: pt.on, auto: pt.auto, set: cwr!.hooks[pt.tag] });
+    for (const pt of cwr?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: pt.area ?? 'Distribution', kind: pt.kind, rate: pt.kind === 'breaker' ? 3 : pt.kind === 'genset' ? 0.25 : undefined, pos: pt.at, on: pt.on, auto: pt.auto, set: cwr!.hooks[pt.tag] });
     for (const pt of this.oht?.parts ?? []) P.add({ tag: pt.tag, name: pt.name, area: 'Distribution', kind: pt.kind, pos: pt.at, on: pt.on, auto: pt.auto, set: this.oht!.hooks[pt.tag] });
     P.finish();
     root.add(P.root);
