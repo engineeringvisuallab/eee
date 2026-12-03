@@ -115,9 +115,78 @@ names = ['Filter-1', 'Filter-2', 'Filter-3', 'Filter-4', 'Filter-8', 'Filter-7',
 filters = [dict(name=nm, x0=round(float(b[0]), 2), z0=round(float(b[1]), 2), x1=round(float(b[2]), 2), z1=round(float(b[3]), 2),
                 gallery=1 if b[1] < -16 else -1) for nm, b in zip(names, filters)]
 
+# ---------------------------------------------------------------- flocculation baffle walls, walkways (user, KWSP2-AWTP-WTP-S-40/41)
+# The deck clip over the floc units also took the 7.12 tops off the 125 mm baffle walls (they looked hollow / cut from above):
+# a cap for every wall, found as two parallel faces of cc_color 100..160 mm apart that both reach the top.
+def wall_caps(r):
+    t = tris['cc_color']
+    c = t.mean(1)
+    m = (c[:, 0] > r[0]) & (c[:, 0] < r[2]) & (c[:, 2] > r[1]) & (c[:, 2] < r[3])
+    t = t[m]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12
+    vert = (np.abs(n[:, 1]) < 0.1) & (t[:, :, 1].max(1) > TOP - 0.05)
+    caps = []
+    for ax, ot in ((0, 2), (2, 0)):
+        sel = vert & (np.abs(n[:, ax]) > 0.9)
+        planes = {}
+        for tt in t[sel]:
+            k = round(float(tt[:, ax].mean()), 3)
+            q = planes.setdefault(k, [1e9, -1e9])
+            q[0] = min(q[0], float(tt[:, ot].min()))
+            q[1] = max(q[1], float(tt[:, ot].max()))
+        ks = sorted(planes)
+        used = set()
+        for i, a in enumerate(ks):
+            if a in used:
+                continue
+            for b in ks[i + 1:]:
+                if b - a > 0.165:
+                    break
+                if b - a < 0.09 or b in used:
+                    continue
+                lo = max(planes[a][0], planes[b][0])
+                hi = min(planes[a][1], planes[b][1])
+                if hi - lo > 0.3:
+                    used.update((a, b))
+                    caps.append([a, lo, b, hi] if ax == 0 else [lo, a, hi, b])
+                    break
+    return [[round(v, 3) for v in cp] for cp in caps]
+
+FLOC = [[33.80, -29.21, 46.85, -16.55], [33.80, -16.25, 46.85, -3.58]]
+caps = [cp for r in FLOC for cp in wall_caps(r)]
+# 700 walkway between the two floc units (S-40 / S-41), on the 300 common wall, from the sed / floc walkway to the Parshall box;
+# 1200 walkways each side of the Parshall flume box on the chemical / chlorine building (its wall top +14.14 = model 7.34)
+PW = 7.34
+slabs = [[33.80, -16.75, 47.20, -16.05, TOP, 0.15],
+         [47.20, -19.55, 52.00, -18.35, PW, 0.15], [47.20, -14.45, 52.00, -13.25, PW, 0.15]]
+posts = [[51.75, -19.30, PW - 0.15], [51.75, -13.50, PW - 0.15], [47.45, -19.30, PW - 0.15], [47.45, -13.50, PW - 0.15]]
+# rails: the walkway edges; the outer block rail at x 47.12 now opens onto the Parshall walkways; the rail along the floc edge
+# at x 33.72 opens for the 700 walkway
+def split(rr, keep):
+    out = []
+    for r in rr:
+        if r[0] == r[2] and abs(r[0] - keep[0]) < 0.05:
+            a, b = sorted((r[1], r[3]))
+            g0, g1 = keep[1], keep[2]
+            if b > g0 and a < g1:
+                if a < g0:
+                    out.append([r[0], a, r[0], g0])
+                if b > g1:
+                    out.append([r[0], g1, r[0], b])
+                continue
+        out.append(r)
+    return out
+rails = split(rails, (33.72, -16.75, -16.05))
+rails = split(rails, (47.12, -19.55, -13.25))
+rails += [[33.80, -16.67, 47.20, -16.67], [33.80, -16.13, 47.20, -16.13],
+          [47.12, -19.47, 51.92, -19.47, PW], [47.12, -13.33, 51.92, -13.33, PW],          # outer edges
+          [47.30, -18.43, 51.92, -18.43, PW], [47.30, -14.37, 51.92, -14.37, PW],          # along the flume box
+          [51.92, -19.47, 51.92, -18.43, PW], [51.92, -14.37, 51.92, -13.33, PW]]         # ends
+
 out = dict(
     source='KWSP2-AWTP-C-02/05/06, KWSP2-AWTP-FLO-C-02, KWSP2-AWTP-FIL-C-02/03',
-    top=TOP, rails=rails, filters=filters,
+    top=TOP, rails=rails, filters=filters, caps=caps, slabs=slabs, posts=posts,
     # open water (model x0, z0, x1, z1, level): floc +13.80, sedimentation +13.78, launders / common channel +13.76
     basins=[dict(name='Flocculation unit-1', kind='floc', r=[33.80, -29.21, 46.85, -16.55], y=7.00),
             dict(name='Flocculation unit-2', kind='floc', r=[33.80, -16.25, 46.85, -3.58], y=7.00),

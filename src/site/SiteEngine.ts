@@ -407,6 +407,24 @@ export class SiteEngine {
     this.hud.update(focus, yaw, mode, tel, this.jeepPos, !this.driving && !this.cams.isFreeFly && this.player.getWorldPosition(this.tmp2).distanceTo(this.jeepPos) < 5);
 
     this.renderer.render(this.scene, this.camera);
+    const PICK = new URLSearchParams(location.search).get('pick');
+    if (PICK && this.time.elapsed > 1 && !this.picked) {
+      this.picked = true;
+      for (const xz of PICK.split(';')) {
+        const [x, z] = xz.split(',').map(Number);
+        const o = this.origin.toLocal(new THREE.Vector3(x, 200, z));
+        const rc = new THREE.Raycaster(o, new THREE.Vector3(0, -1, 0)); rc.camera = this.camera;
+        const hits = rc.intersectObjects(this.scene.children, true).slice(0, 4);
+        const h0 = hits[0];
+        if (h0 && h0.face) {
+          const g = (h0.object as THREE.Mesh).geometry;
+          const P = g.attributes.position;
+          const vs = [h0.face.a, h0.face.b, h0.face.c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(h0.object.matrixWorld)).map((v) => this.origin.toWorld(v, new THREE.Vector3()));
+          console.log('PICKFACE ' + vs.map((v) => v.toArray().map((a) => a.toFixed(1)).join(',')).join(' / ') + ' parentChildren=' + h0.object.parent!.children.map((c) => c.name || c.type).join(','));
+        }
+        console.log('PICK ' + xz + ' ' + hits.map((h) => { const n: string[] = []; let q: THREE.Object3D | null = h.object; while (q) { n.push(q.name || q.type); q = q.parent; } return h.point.y.toFixed(2) + ':' + n.slice(0, 6).join('<') + '[' + (() => { const b = new THREE.Box3().setFromObject(h.object); return [b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y].map((v) => v.toFixed(1)).join(','); })() + ']' + ':' + ((h.object as THREE.Mesh).material as THREE.Material).name; }).join(' | '));
+      }
+    }
     if (PERF && this.time.elapsed - this.perfT > 3) {
       this.perfT = this.time.elapsed;
       const i = this.renderer.info;
@@ -416,6 +434,7 @@ export class SiteEngine {
   };
   private xray = false;
   private perfT = 0;
+  private picked = false;
   /** U: the ground (terrain, WTP / intake pads, road surfaces) drawn see-through, to show the buried pipes. */
   private setGroundXray(on: boolean): void {
     this.xray = on;

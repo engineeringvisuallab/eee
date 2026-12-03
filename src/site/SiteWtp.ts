@@ -342,7 +342,7 @@ export class SiteWtp {
         const u = u0 + i * STEP;
         const v = v0 + j * STEP;
         const [x, z] = fromUV(u, v);
-        pos.push(x, this.t.surfaceAt(x, z) + 0.04, z);
+        pos.push(x, this.t.visualAt(x, z) + 0.04, z); // level up to the IPR sheet pile / tank walls (cut by the hole shader)
         uv.push((u - u0) / (u1 - u0), 1 - (v - v0) / (v1 - v0));
       }
     }
@@ -595,7 +595,9 @@ export class SiteWtp {
         ipr.solidBlock(() => {
           for (const [cx, cz, w, d] of walls) {
             ipr.box(cx, pileFoot - pad, cz, w, pad - 0.4 - pileFoot, d, 0x5d6168); // sheet pile
-            ipr.box(cx, -0.4, cz, w, top - pad + 0.4, d * 1.6, CONCRETE); // capping beam
+            // capping beam, 1.6 x the pile line thick (only the thin side: the east / west lines run along z, the old code made them
+            // 1.6 x as LONG and the beam stuck out 45 m past both corners, through the boundary wall)
+            ipr.box(cx, -0.4, cz, w === T ? T * 1.6 : w, top - pad + 0.4, d === T ? T * 1.6 : d, CONCRETE);
           }
           if (gap) ipr.box(-s.w / 2, pileFoot - pad, (gap[0] + gap[1]) / 2, T, 5.5 - pileFoot, gap[1] - gap[0], 0x5d6168);
         });

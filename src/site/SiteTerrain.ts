@@ -98,6 +98,37 @@ export class SiteTerrain {
     return this.interp(this.heights, x, z);
   }
 
+  /**
+   * The drawn ground for the terrain mesh: inside a hole (cut away by the shader) the height just outside its edge, so the
+   * 2 m triangles that cross the edge stay level up to the cut instead of sloping down into the pit (saw teeth of dirt along
+   * the IPR sheet pile, tank walls standing out of the ground).
+   */
+  visualAt(x: number, z: number): number {
+    for (const f of this.holes) {
+      const dx = x - f.x;
+      const dz = z - f.z;
+      // the band 2.5 m round the hole is levelled too: there the 2 m grid still mixes in the cut-down heights
+      if (f.r !== undefined) {
+        const d = Math.hypot(dx, dz);
+        if (d > f.r + 2.5) continue;
+        const k = (f.r + 3) / Math.max(d, 1e-3);
+        return this.interp(this.heights, f.x + dx * k, f.z + dz * k);
+      }
+      const c = Math.cos(f.yaw ?? 0);
+      const s = Math.sin(f.yaw ?? 0);
+      let u = dx * c - dz * s;
+      let v = dx * s + dz * c;
+      const hu = (f.w ?? 0) / 2;
+      const hv = (f.d ?? 0) / 2;
+      if (Math.abs(u) > hu + 2.5 || Math.abs(v) > hv + 2.5) continue;
+      // out through the nearest side, past the band
+      if (hu - Math.abs(u) < hv - Math.abs(v)) u = Math.sign(u || 1) * Math.max(Math.abs(u), hu + 3);
+      else v = Math.sign(v || 1) * Math.max(Math.abs(v), hv + 3);
+      return this.interp(this.heights, f.x + u * c + v * s, f.z - u * s + v * c);
+    }
+    return this.interp(this.heights, x, z);
+  }
+
   inHole(x: number, z: number): boolean {
     for (const f of this.holes) {
       const dx = x - f.x;

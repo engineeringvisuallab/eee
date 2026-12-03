@@ -117,7 +117,7 @@ export class SiteWorld {
       for (let i = 0; i <= nx; i++) {
         const x = xa + ((xb - xa) * i) / nx;
         pos[p++] = x;
-        pos[p++] = t.surfaceAt(x, z);
+        pos[p++] = t.visualAt(x, z);
         pos[p++] = z;
       }
     }
@@ -152,8 +152,22 @@ export class SiteWorld {
     g.setAttribute('aRoad', new THREE.BufferAttribute(roadAttribute(pos, this.layout.roads, this.layout.roadWidths), 2));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
     g.computeVertexNormals();
-    // the skirt takes the normal of the edge above it (no dark seams)
+    // grid normals from the height field itself (central differences): computeVertexNormals also counts the vertical skirt
+    // faces, which tilted the normals of every edge row and drew a pale line along each tile join
     const n = g.attributes.normal as THREE.BufferAttribute;
+    const e = Math.max(1, step);
+    for (let j = 0; j <= nz; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const v = j * (nx + 1) + i;
+        const x = pos[v * 3];
+        const z = pos[v * 3 + 2];
+        const gx = (t.visualAt(x + e, z) - t.visualAt(x - e, z)) / (2 * e);
+        const gz = (t.visualAt(x, z + e) - t.visualAt(x, z - e)) / (2 * e);
+        const l = Math.hypot(gx, 1, gz);
+        n.setXYZ(v, -gx / l, 1 / l, -gz / l);
+      }
+    }
+    // the skirt takes the normal of the edge above it (no dark seams)
     edge.forEach((v, k) => n.setXYZ(base + k, n.getX(v), n.getY(v), n.getZ(v)));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, mat);

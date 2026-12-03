@@ -20,7 +20,14 @@ import type { SiteWtp } from './SiteWtp';
 
 export interface WtpDetailData {
   top: number;
-  rails: [number, number, number, number][];
+  /** Rail lines x0, z0, x1, z1 [, walkway level (default `top`)]. */
+  rails: number[][];
+  /** Tops of the floc baffle walls (x0, z0, x1, z1) at `top`: the deck clip took them off the model. */
+  caps?: [number, number, number, number][];
+  /** Walkway slabs added to the model: x0, z0, x1, z1, top level, thickness. */
+  slabs?: [number, number, number, number, number, number][];
+  /** Columns under the Parshall walkways: x, z, underside (down to the chemical building roof +4.25). */
+  posts?: [number, number, number][];
   filters: { name: string; x0: number; z0: number; x1: number; z1: number; gallery: 1 | -1 }[];
   basins: { name: string; kind: 'floc' | 'sed' | 'clear'; r: [number, number, number, number]; y: number }[];
 }
@@ -451,6 +458,7 @@ export class SiteWtpDetail {
     const f = model.matrix.clone(); // model -> WTP root
     const B = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
     this.buildRails(d, f, B);
+    this.buildWalkways(d, f, B);
     // basins
     for (const bs of d.basins) {
       const [x0, z0, x1, z1] = bs.r;
@@ -504,6 +512,31 @@ export class SiteWtpDetail {
     }
   }
 
+  /** Baffle wall caps, the 700 walkway between the floc units and the 1200 walkways round the Parshall flume box (RCC, walkable). */
+  private buildWalkways(d: WtpDetailData, f: THREE.Matrix4, B: Batch): void {
+    const parts: THREE.BufferGeometry[] = [];
+    const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+      g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      parts.push(g.toNonIndexed());
+    };
+    for (const [x0, z0, x1, z1] of d.caps ?? []) box(x0, d.top - 0.02, z0, x1, d.top, z1);
+    for (const [x0, z0, x1, z1, y, t] of d.slabs ?? []) {
+      box(x0, y - t, z0, x1, y, z1);
+      B.collider(f, (x0 + x1) / 2, y - t, (z0 + z1) / 2, x1 - x0, t, z1 - z0);
+    }
+    for (const [x, z, y] of d.posts ?? []) box(x - 0.15, 4.25, z - 0.15, x + 0.15, y, z + 0.15);
+    if (!parts.length) return;
+    const g = mergeGeometries(parts.map((p) => {
+      for (const a of Object.keys(p.attributes)) if (a !== 'position' && a !== 'normal') p.deleteAttribute(a);
+      return p;
+    }), false)!;
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: RCC }));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    this.local.add(m);
+  }
+
   /** SS-304 hand rail along every line: posts at <= 1.2 m, top rail Ø50 at 900, bottom rail Ø40, Ø25 balusters, base plates. */
   private buildRails(d: WtpDetailData, f: THREE.Matrix4, B: Batch): void {
     const y0 = d.top;
@@ -518,7 +551,8 @@ export class SiteWtpDetail {
       g.translate(ax, ay, az);
       parts.push(g);
     };
-    for (const [x0, z0, x1, z1] of d.rails) {
+    for (const [x0, z0, x1, z1, yr] of d.rails) {
+      const y0 = yr ?? d.top;
       const L = Math.hypot(x1 - x0, z1 - z0);
       const ux = (x1 - x0) / L;
       const uz = (z1 - z0) / L;
