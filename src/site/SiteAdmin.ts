@@ -401,11 +401,12 @@ export class SiteAdmin {
       const top2 = lv + FLOOR_H / 2 + (i + 1) * rise;
       this.rect([s.x1 - (i + 1) * tread, s.upper[0], s.x1 - i * tread, s.upper[1]], top2 - rise - 0.02, top2, TILE);
     }
-    // waist slabs under the flights
+    // waist slabs under the flights (the same offset under the treads for both: the upper one was a riser too high and came
+    // up through its treads)
     const wy = (b: [number, number]) => -((b[0] + b[1]) / 2 - this.cy);
     const mx = (s.x0 + s.x1) / 2 - this.cx;
     this.B.box(this.f, mx, lv + (rise * n) / 2 - 0.22, wy(s.lower), len, 0.15, s.lower[1] - s.lower[0], SLAB_C, false, tilt);
-    this.B.box(this.f, mx, lv + FLOOR_H / 2 + rise + (rise * n) / 2 - 0.22, wy(s.upper), len, 0.15, s.upper[1] - s.upper[0], SLAB_C, false, -tilt);
+    this.B.box(this.f, mx, lv + FLOOR_H / 2 + (rise * n) / 2 - 0.22, wy(s.upper), len, 0.15, s.upper[1] - s.upper[0], SLAB_C, false, -tilt);
     // mid landing
     this.rect([s.landing[0], this.d.stairwell[1], s.landing[1], this.d.stairwell[3]], lv + FLOOR_H / 2 - 0.15, lv + FLOOR_H / 2, TILE);
     // MS hand rails along the well (between the flights), posts every third step

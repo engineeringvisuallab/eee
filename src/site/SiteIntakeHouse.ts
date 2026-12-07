@@ -25,17 +25,17 @@ import { Batch } from './SiteIntake';
  * Local frame: x along the grid numbers (grid 1 at -X), z along the rows (A, river side, at -Z), origin = pump room centre.
  */
 const PLASTER = 0xe9e3d3;
-const PLASTER_IN = 0xf1ede3;
+const PLASTER_IN = PLASTER;
 const RCC = 0xd3cec2;
 const PLINTH = 0x9a968c;
 const FLOOR = 0xbdb8ad;
-const TILE = 0xd9dcd6;
+const TILE = FLOOR;
 const FRAME = 0xc9ccd0;
 const GLASS = 0x35505f;
 const STEEL = 0xb9bec4;
 const MS = 0x3a3f44;
 const DOOR = 0x6b5a48;
-const PVC = 0xd8d2c4;
+const PVC = FRAME;
 const SHUTTER = 0x8d969c;
 const PANEL = 0xcfd3cc;
 const PANEL_DARK = 0x4a5258;
@@ -43,12 +43,12 @@ const TRANSFORMER = 0x6f8a7a;
 const LAMP = 0xf6f7ef;
 const FAN = 0x7a5c3a;
 const CABLE = 0x1d1f22;
-const COPPER = 0xb87333;
+const COPPER = 0x8a4b32;
 const PORCELAIN = 0x8a4b32;
-const WATER_TANK = 0x1f2427;
+const WATER_TANK = CABLE;
 const GRATING = 0x4a4f55;
-const SS_STEP = 0xaeb4ba;
-const CHEQUER = 0x6a6f74;
+const SS_STEP = STEEL;
+const CHEQUER = GRATING;
 
 // grid (S-05) and levels (M-04)
 const X1 = -9.662;
@@ -128,7 +128,7 @@ export class SiteIntakeHouse {
     this.rod(this.p(x0, y0, z0), this.p(x1, y1, z1), r, color, seg);
   }
 
-  private cyl(x: number, y0: number, z: number, r: number, h: number, color: number, seg = 20): void {
+  private cyl(x: number, y0: number, z: number, r: number, h: number, color: number, seg = 12): void {
     const g = new THREE.CylinderGeometry(r, r, h, seg);
     g.translate(x, y0 + h / 2, z);
     g.applyMatrix4(this.f);
@@ -176,8 +176,6 @@ export class SiteIntakeHouse {
     const so = out * (t / 2);
     along(h.a0 - 0.05, h.a1 + 0.05, h.y0 - 0.06, h.y0, Math.min(so, so + out * 0.08), Math.max(so, so + out * 0.08), RCC);
     if (shade) along(h.a0 - 0.15, h.a1 + 0.15, h.y1 + 0.15, h.y1 + 0.23, Math.min(so, so + out * 0.45), Math.max(so, so + out * 0.45), RCC, true);
-    // MS safety grill bars inside
-    for (let u = h.a0 + 0.12; u < h.a1 - 0.06; u += 0.12) along(u - 0.006, u + 0.006, h.y0, h.y1, -out * (t / 2 - 0.03) - 0.006, -out * (t / 2 - 0.03) + 0.006, MS);
   }
 
   /** A door leaf standing open at 90 deg at the hinge side a0 of the opening, turned to side `s` (+1 / -1 off the wall line). */
@@ -311,10 +309,6 @@ export class SiteIntakeHouse {
     this.wall('x', ZP, X1 + 0.15, X2 - 0.2, FF, OFFICE_ROOF - SLAB, T, [oDoor]);
     this.doorFrame('x', ZP, oDoor, T);
     this.doorLeaf('x', ZP, oDoor, 1, DOOR);
-    // office furniture: table, chair, a steel almirah
-    this.bx(-8.6, FF, 2.0, -7.2, FF + 0.75, 2.8, 0x7a5a3c);
-    this.bx(-8.1, FF, 1.5, -7.7, FF + 0.45, 1.9, 0x2f3a46, false);
-    this.bx(-5.4, FF, 4.05, -4.5, FF + 1.9, 4.55, 0x6f7a80);
     // first floor toilet (1.4 x 1.2 inside, 125 brick) against the office, its door to the terrace
     const tx0 = X1 + 0.15;
     const tx1 = tx0 + 1.65;
@@ -342,7 +336,7 @@ export class SiteIntakeHouse {
     };
     put(h.a0, h.a1, h.y1 - 0.06, h.y1); // top track
     put(h.a0, h.a1, h.y0, h.y0 + 0.02); // bottom track
-    for (const [u0, u1] of [[h.a0, h.a0 + 0.3], [h.a1 - 0.3, h.a1]]) for (let u = u0; u < u1; u += 0.05) put(u, u + 0.015, h.y0, h.y1 - 0.06);
+    for (const [u0, u1] of [[h.a0, h.a0 + 0.3], [h.a1 - 0.3, h.a1]]) for (let u = u0; u < u1; u += 0.1) put(u, u + 0.02, h.y0, h.y1 - 0.06);
   }
 
   // ------------------------------------------------------------------ stair (S-18): two flights up the A wall to the office door
@@ -411,7 +405,7 @@ export class SiteIntakeHouse {
     this.railing(X2 + 0.2, ZA - 0.15, X2 + 0.2, sz0, PUMP_ROOF + 0.08);
     // 1000 l PVC water tank (WT) on the pump room roof by the office (C-03), its stand
     this.bx(X2 + 0.6, PUMP_ROOF + 0.08, ZC - 1.7, X2 + 1.9, PUMP_ROOF + 0.38, ZC - 0.4, RCC);
-    this.cyl(X2 + 1.25, PUMP_ROOF + 0.38, ZC - 1.05, 0.55, 1.2, WATER_TANK, 24);
+    this.cyl(X2 + 1.25, PUMP_ROOF + 0.38, ZC - 1.05, 0.55, 1.2, WATER_TANK, 14);
     this.cyl(X2 + 1.25, PUMP_ROOF + 1.58, ZC - 1.05, 0.2, 0.1, WATER_TANK, 16);
     // first floor slab over the sub station and control room; the open terrace over the sub station with its SS railing
     this.bx(X1 - P, FF - SLAB, ZA - P, X2 - 0.2, FF, ZC + P, RCC);
@@ -481,7 +475,7 @@ export class SiteIntakeHouse {
     this.lr(sx + 2.4, GL + 0.12, sz + 1.2, sx + 2.4, GL + 3.0, sz + 1.2, 0.04, 0xd5d0c4);
     this.cyl(sx + 2.4, GL + 3.0, sz + 1.2, 0.08, 0.08, 0xd5d0c4, 10);
     // soak well (dia 1.2) next to it
-    this.cyl(sx + 3.5, GL - 0.12, sz + 0.7, 0.7, 0.26, RCC, 24);
+    this.cyl(sx + 3.5, GL - 0.12, sz + 0.7, 0.7, 0.26, RCC, 14);
     this.cyl(sx + 3.5, GL + 0.14, sz + 0.7, 0.3, 0.02, MS, 16);
     // the pipe from the wash room to the septic tank
     this.lr(x0 + 1.0, GL + 0.05, z1, x0 + 1.0, GL + 0.05, sz, 0.05, 0xd5d0c4);
@@ -498,7 +492,7 @@ export class SiteIntakeHouse {
     for (const dz of [-0.45, 0.45]) this.bx(tx - 1.2, PL, tz + dz - 0.04, tx + 1.2, PL + 0.12, tz + dz + 0.04, MS);
     this.bx(tx - 0.75, PL + 0.25, tz - 0.5, tx + 0.75, PL + 1.75, tz + 0.5, TRANSFORMER);
     this.bx(tx - 0.85, PL + 1.75, tz - 0.6, tx + 0.85, PL + 1.82, tz + 0.6, TRANSFORMER);
-    for (const s of [-1, 1]) for (let x = tx - 0.6; x <= tx + 0.6; x += 0.12) this.bx(x - 0.008, PL + 0.4, tz + s * 0.5, x + 0.008, PL + 1.6, tz + s * 0.85, TRANSFORMER, false);
+    for (const s of [-1, 1]) this.bx(tx - 0.6, PL + 0.4, tz + s * 0.52, tx + 0.6, PL + 1.6, tz + s * 0.85, TRANSFORMER, false); // radiator banks
     for (const s of [-1, 1]) this.bx(tx - 0.65, PL + 0.4, tz + s * 0.5, tx + 0.65, PL + 1.6, tz + s * 0.51, TRANSFORMER, true); // the fins block you
     this.lr(tx - 0.6, PL + 2.15, tz - 0.25, tx + 0.6, PL + 2.15, tz - 0.25, 0.18, TRANSFORMER, 18); // conservator
     this.lr(tx + 0.3, PL + 1.82, tz - 0.25, tx + 0.3, PL + 2.0, tz - 0.25, 0.05, TRANSFORMER);
@@ -511,7 +505,6 @@ export class SiteIntakeHouse {
     this.lr(tx - 0.4, PL + 2.6, tz + 0.15, tx - 0.4, PL + 2.25, tz + 0.15, 0.045, CABLE);
     // cable trench along the rooms with chequer plate covers (flush with the floor)
     this.bx(-7.8, PL + 0.0, -1.6, -7.0, PL + 0.02, 3.6, CHEQUER, false);
-    for (let z = -1.6; z < 3.6; z += 0.6) this.bx(-7.8, PL + 0.02, z, -7.0, PL + 0.025, z + 0.01, MS, false);
     // fire extinguisher and sand bucket (sub station)
     this.cyl(X2 - 0.5, PL, ZP - 0.4, 0.09, 0.6, 0xc0392b, 12);
     this.cyl(X2 - 0.9, PL, ZP - 0.4, 0.15, 0.3, 0xc0392b, 14);
@@ -531,9 +524,6 @@ export class SiteIntakeHouse {
     // cables from the VFDs into the pump room (along the wall, into a cable tray over the risers)
     this.bx(X2 + 0.2, PL + 3.6, -2.6, X4 - 0.5, PL + 3.65, -2.3, GRATING, false);
     this.bx(X1 + 0.4, PL + 2.4, ZC - 0.6, X2, PL + 2.45, ZC - 0.3, GRATING, false);
-    // a desk and chair for the operator
-    this.bx(-6.4, PL, 1.6, -5.0, PL + 0.75, 2.3, 0x7a5a3c);
-    this.bx(-5.9, PL, 1.0, -5.5, PL + 0.45, 1.4, 0x2f3a46, false);
     // local control stations by the pumps (start / stop push buttons), pump room
     for (const z of [-2.3, -0.77, 0.77, 2.3]) {
       this.lr(-3.6, PL, z + 0.5, -3.6, PL + 1.1, z + 0.5, 0.03, MS);
@@ -580,8 +570,7 @@ export class SiteIntakeHouse {
   }
 
   private porcelain(x: number, y: number, z: number, h: number): void {
-    const n = Math.max(3, Math.round(h / 0.07));
-    for (let i = 0; i < n; i++) this.cyl(x, y + (i * h) / n, z, i % 2 ? 0.045 : 0.07, h / n, PORCELAIN, 12);
+    this.cyl(x, y, z, 0.06, h, PORCELAIN, 8);
   }
 
   // ------------------------------------------------------------------ lights, fans, switches, sockets (AE-03, AE-04)

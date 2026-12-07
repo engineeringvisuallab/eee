@@ -6,11 +6,11 @@ import { Batch } from './SiteIntake';
 /**
  * Valve chambers you can climb down into, from the typical drawings of the raw water main:
  *  - KWSP2-RWTM-STD-05 (PDF p265) butterfly valve chamber: 200 RCC walls, 300 raft on 75 C20 blinding, 300 roof slab flush with the
- *    road, inside 2500 long (along the pipe); the width is 1500 in table 1, here 2000 so that the access stair clears the pipe.
+ *    road, inside 2500 long (along the pipe); the width is 1500 in table 1, here 2000 so that you can stand beside the pipe.
  *    Inside: motorised butterfly valve (A) with its electrical actuator, dismantling joint (B), flange adapters (D) at both walls with
  *    the puddle flange assemblies in the walls, tappings for pressure measurement with gauges, two RCC pipe supports, the
- *    400 x 400 x 300 drain pit, cable entry sleeve. The SS ladder steps of the drawing are a steep SS stair here, under a
- *    1400 x 900 access opening (the cover lies open beside it), so the chamber can be walked into.
+ *    400 x 400 x 300 drain pit, cable entry sleeve. The SS ladder steps of the drawing (detail Y) run down the end wall under a
+ *    900 x 900 access opening (the cover lies open beside it): climb them with Space (see LADDERS / Player climbing).
  *  - KWSP2-RWTM-STD-03 (p266) online air valve chamber (type 1): 900 x 900 inside, 200 walls, on the compacted aggregate over the
  *    main; DN150 flanged riser with a concentric taper, isolating gate valve with bevel gearbox, double orifice air valve; the
  *    ventilated cover is an open grating here, so the valve can be seen from above.
@@ -23,13 +23,25 @@ export type ChamberKind = 'bfv' | 'wo' | 'av' | 'fm' | 'gv';
 
 const RCC = 0xb4b0a6;
 const RCC_DARK = 0x8e8a80;
-const RCC_IN = 0xc9c6bd; // epoxy painted inside
 const SS = 0xc3c8ce;
 const VALVE = 0x2b4a7a;
 const ACTUATOR = 0xc8a020;
 const WHEEL = 0xc0392b;
 const COVER = 0x3a3f44;
 const GRATING = 0x4a4f55;
+
+/** Ladders in the chambers, for the player's climbing (SiteWorld.findTree): axis, foot, height to the top, the climbing side and the way out at the top. */
+export interface Ladder {
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  top: number;
+  kind: number;
+  ang: number;
+  exit: { x: number; y: number; z: number };
+}
+export const LADDERS: Ladder[] = [];
 
 /** Inside sizes (along the pipe, across), wall thickness. */
 export function chamberSize(kind: ChamberKind): { L: number; W: number; T: number } {
@@ -104,9 +116,9 @@ export function buildChamber(B: Batch, f: THREE.Matrix4, kind: ChamberKind, top:
     B.mesh(g, color);
   };
   /** a ring (flange / valve body) on the pipe, along X at x, radius rr, width w */
-  const ringX = (x: number, rr: number, w: number, color: number) => rod(at(x - w / 2, y, 0), at(x + w / 2, y, 0), rr, color, 24);
+  const ringX = (x: number, rr: number, w: number, color: number) => rod(at(x - w / 2, y, 0), at(x + w / 2, y, 0), rr, color, 16);
   const wheel = (x: number, yy: number, z: number, rr: number, flat = true) => {
-    const g = new THREE.TorusGeometry(rr, rr * 0.11, 10, 28);
+    const g = new THREE.TorusGeometry(rr, rr * 0.11, 10, 16);
     if (!flat) g.rotateY(Math.PI / 2);
     else g.rotateX(Math.PI / 2);
     g.translate(x, yy, z).applyMatrix4(f);
@@ -129,14 +141,10 @@ export function buildChamber(B: Batch, f: THREE.Matrix4, kind: ChamberKind, top:
   for (const s of [-1, 1]) {
     B.box(f, 0, floor, s * (hz + T / 2), L + 2 * T, under - floor, T, RCC);
     B.box(f, s * (hx + T / 2), floor, 0, T, under - floor, W, RCC);
-    // epoxy coat inside (a skin on the inner faces, lighter)
-    B.box(f, 0, floor, s * (hz - 0.005), L, under - floor, 0.01, RCC_IN, false);
-    B.box(f, s * (hx - 0.005), floor, 0, 0.01, under - floor, W, RCC_IN, false);
   }
-  B.box(f, 0, floor, 0, L, 0.01, W, RCC_IN, false);
-  // roof: around an opening (enterable shells: 1.4 x 0.9 at the -X end over the stair; air valve: the 600 clear opening, gratings)
+  // roof: around an opening (enterable shells: 0.9 x 0.9 at the -X end over the ladder; air valve: the 600 clear opening, gratings)
   const ox0 = kind === 'av' ? -0.3 : -hx;
-  const ox1 = kind === 'av' ? 0.3 : -hx + 1.4;
+  const ox1 = kind === 'av' ? 0.3 : -hx + 0.9;
   const oz0 = kind === 'av' ? -0.3 : -hz;
   const oz1 = kind === 'av' ? 0.3 : -hz + 0.9;
   const RX0 = -hx - T;
@@ -164,40 +172,26 @@ export function buildChamber(B: Batch, f: THREE.Matrix4, kind: ChamberKind, top:
   } else {
     // the chequer plate covers lifted off and laid on the slab beside the opening
     B.box(f, (ox0 + ox1) / 2, top, oz1 + 0.15 + 0.45, ox1 - ox0, 0.02, 0.9, COVER, false);
-    for (let u = ox0 + 0.1; u < ox1; u += 0.1) B.box(f, u, top + 0.02, oz1 + 0.6, 0.04, 0.004, 0.9, 0x555a5f, false);
-    // SS ladder steps of the drawing on the end wall under the opening (detail Y), and the steep SS access stair
-    for (let yy = under - 0.35; yy > floor + 0.3; yy -= 0.3) {
-      B.box(f, -hx + 0.08, yy, oz1 - 0.15, 0.16, 0.025, 0.025, SS, false);
-      B.box(f, -hx + 0.08, yy, oz1 - 0.55, 0.16, 0.025, 0.025, SS, false);
-      B.box(f, -hx + 0.155, yy, oz1 - 0.35, 0.025, 0.025, 0.4, SS, false);
+    // SS ladder steps of the drawing (detail Y: U bars 400 wide, 300 apart) on the end wall under the opening, down to the floor.
+    // They are climbable: walk up to them and press Space (W / S down and up, at the top W takes you out onto the road).
+    const lz = (oz0 + oz1) / 2;
+    for (let yy = under - 0.3; yy > floor + 0.2; yy -= 0.3) {
+      B.box(f, -hx + 0.08, yy, lz - 0.2, 0.16, 0.025, 0.025, SS, false);
+      B.box(f, -hx + 0.08, yy, lz + 0.2, 0.16, 0.025, 0.025, SS, false);
+      B.box(f, -hx + 0.155, yy, lz, 0.025, 0.025, 0.425, SS, false);
     }
-    const H = top - floor;
-    const n = Math.max(2, Math.ceil(H / 0.36));
-    const rise = H / n;
-    const tread = Math.min(0.24, (L - 0.4) / (n - 1));
-    const z0 = -hz;
-    const z1 = -hz + 0.75;
-    for (let k = 1; k < n; k++) {
-      const ty = top - k * rise;
-      const tx = -hx + (k - 1) * tread;
-      B.box(f, tx + tread / 2, ty - 0.04, (z0 + z1) / 2, tread + 0.02, 0.04, z1 - z0, SS); // chequered SS tread, walkable
-      B.box(f, tx + tread / 2, ty - 0.035, (z0 + z1) / 2, tread - 0.03, 0.004, z1 - z0 - 0.06, 0x9aa1a8, false);
+    // grab bars over the opening edge to hold on when stepping in
+    for (const dz of [-0.25, 0.25]) {
+      rod(at(-hx - 0.1, top, lz + dz), at(-hx - 0.1, top + 0.9, lz + dz), 0.02, SS, 8);
+      rod(at(-hx - 0.1, top + 0.9, lz + dz), at(-hx + 0.12, top + 0.9, lz + dz), 0.02, SS, 8);
+      rod(at(-hx + 0.12, top + 0.9, lz + dz), at(-hx + 0.12, under - 0.3, lz + dz), 0.02, SS, 8);
     }
-    // stringers and the hand rail on the open side
-    const sx0 = -hx;
-    const sx1 = -hx + (n - 1) * tread;
-    const sl = Math.hypot(sx1 - sx0, top - rise - floor);
-    const tilt = -Math.atan2(top - rise - floor, sx1 - sx0);
-    for (const z of [z0 + 0.02, z1 - 0.02]) B.box(f, (sx0 + sx1) / 2, (top - rise + floor) / 2 - 0.12, z, sl, 0.18, 0.02, SS, false, tilt);
-    rod(at(sx0, top + 0.9, z1), at(sx1, floor + 0.9, z1), 0.02, SS, 8);
-    for (const k of [0, 0.5, 1]) {
-      const xx = sx0 + (sx1 - sx0) * k;
-      const yy = top - rise + (floor - top + rise) * k;
-      rod(at(xx, yy, z1), at(xx, yy + 0.95, z1), 0.018, SS, 8);
-    }
+    const axis = at(-hx + 0.2, floor, lz);
+    const out = at(-hx + 1, 0, lz).sub(at(-hx, 0, lz));
+    const exit = at(-hx - T - 0.55, top, lz);
+    LADDERS.push({ x: axis.x, z: axis.z, y: floor, r: 0.05, top: top - floor, kind: -1, ang: Math.atan2(out.x, out.z), exit: { x: exit.x, y: top + 0.02, z: exit.z } });
     // drain pit 400 x 400 x 300 in the far corner, with its grating
     B.box(f, hx - 0.25, floor + 0.005, hz - 0.25, 0.4, 0.01, 0.4, 0x2a2d30, false);
-    for (let u = -0.17; u <= 0.17; u += 0.05) B.box(f, hx - 0.25 + u, floor + 0.012, hz - 0.25, 0.012, 0.012, 0.4, GRATING, false);
     // cable entry sleeve (to the actuator) high in the +Z wall
     rod(at(0.6, under - 0.25, hz - 0.02), at(0.6, under - 0.25, hz + T + 0.02), 0.06, 0x2f3438, 12);
   }
@@ -238,7 +232,7 @@ export function buildChamber(B: Batch, f: THREE.Matrix4, kind: ChamberKind, top:
     // tappings for pressure measurement, both sides of the valve, with gauges
     for (const x of [-0.9, 1.05]) {
       rod(at(x, y + r, 0), at(x, y + r + 0.3, 0), 0.015, SS, 6);
-      const g = new THREE.CylinderGeometry(0.06, 0.06, 0.03, 20);
+      const g = new THREE.CylinderGeometry(0.06, 0.06, 0.03, 12);
       g.rotateZ(Math.PI / 2);
       g.translate(x, y + r + 0.36, 0).applyMatrix4(f);
       B.mesh(g, 0xeeeeee);
@@ -260,7 +254,7 @@ export function buildChamber(B: Batch, f: THREE.Matrix4, kind: ChamberKind, top:
     key = at(0.3, top + 0.2, gz);
   } else if (kind === 'gv') {
     // sluice (gate) valve: body, bonnet, rising stem, hand wheel; dismantling joint
-    rod(at(-0.15, y, 0), at(0.15, y, 0), r + 0.12, VALVE, 24);
+    rod(at(-0.15, y, 0), at(0.15, y, 0), r + 0.12, VALVE, 16);
     B.box(f, 0, y, 0, 0.3, r * 2.6, r * 1.6, VALVE, false);
     rod(at(0, y + r * 2.6, 0), at(0, y + r * 2.6 + 0.5, 0), 0.03, SS, 8);
     wheel(0, y + r * 2.6 + 0.5, 0, 0.25);

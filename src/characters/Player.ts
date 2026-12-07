@@ -33,7 +33,7 @@ export interface PlayerDeps {
   /** Out of breath for too long: the player passed out and was brought up to the surface. */
   onBlackout?: () => void;
   /** TREE CLIMBING: the nearest climbable trunk whose surface is within `reach` m of the world point (TreePhysics.findClimbable). Without it nothing can be climbed. */
-  findTree?: (wx: number, wz: number, reach: number) => { x: number; z: number; y: number; r: number; top: number; kind: number } | null;
+  findTree?: (wx: number, wz: number, reach: number) => { x: number; z: number; y: number; r: number; top: number; kind: number; ang?: number; exit?: { x: number; y: number; z: number } } | null;
   /** A short hint line for the player (toast). */
   hint?: (text: string) => void;
 }
@@ -47,6 +47,9 @@ interface Climb {
   top: number;
   ang: number;
   h: number;
+  /** a ladder: climbed on one side only (no going round), and W at the top steps off here */
+  fixed?: boolean;
+  exit?: { x: number; y: number; z: number };
 }
 
 const HALF = Config.player.height / 2; // capsule centre is HALF above the feet
@@ -170,8 +173,19 @@ export class Player {
     const ix = k('KeyD') - k('KeyA');
     const R = c.r + P.radius + 0.06;
     const rate = iz > 0 ? iz * K.up : iz * K.down;
+    // a ladder: W at the top takes you out onto the ground beside the opening
+    if (c.exit && iz > 0 && c.h >= c.top - 0.02) {
+      const e = c.exit;
+      this.climb = null;
+      this.climbCool = 0.6;
+      this.model.climbRate = 0;
+      this.body.setNextKinematicTranslation({ x: e.x - origin.origin.x, y: e.y + HALF + 0.02, z: e.z - origin.origin.z });
+      this.vel.set(0, 0, 0);
+      this.grounded = false;
+      return;
+    }
     c.h = clamp(c.h + rate * dt, 0, c.top);
-    c.ang += (ix * K.around * dt) / R;
+    if (!c.fixed) c.ang += (ix * K.around * dt) / R;
     this.model.climbRate = rate + Math.abs(ix) * K.around * 0.5;
     if (spacePressed) return this.releaseTree(3);
     if (input.isDown('KeyC')) return this.releaseTree(0);
@@ -275,7 +289,7 @@ export class Player {
           const dz = tr.z - wz;
           const dl = Math.hypot(dx, dz) || 1;
           if ((dx / dl) * wishX + (dz / dl) * wishZ > 0.35) {
-            this.climb = { x: tr.x, z: tr.z, base: tr.y, r: tr.r, top: tr.top, ang: Math.atan2(wx - tr.x, wz - tr.z), h: Math.max(0.3, feetY - tr.y + 0.15) };
+            this.climb = { x: tr.x, z: tr.z, base: tr.y, r: tr.r, top: tr.top, ang: tr.ang ?? Math.atan2(wx - tr.x, wz - tr.z), h: Math.min(tr.top, Math.max(0.3, feetY - tr.y + 0.15)), fixed: tr.ang !== undefined, exit: tr.exit };
             this.vel.set(0, 0, 0);
             this.jumpCooldown = 0.3;
             return;

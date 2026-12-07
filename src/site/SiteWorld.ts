@@ -1,3 +1,4 @@
+import { LADDERS } from './ValveChamber';
 import * as THREE from 'three';
 import { siteTerrainMaterial, roadAttribute } from './SiteTerrainMaterial';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -360,9 +361,18 @@ export class SiteWorld {
   }
 
   /** Nearest climbable trunk within `reach` m of the trunk surface (Player tree climbing). */
-  findTree(wx: number, wz: number, reach: number): { x: number; z: number; y: number; r: number; top: number; kind: number } | null {
+  findTree(wx: number, wz: number, reach: number): { x: number; z: number; y: number; r: number; top: number; kind: number; ang?: number; exit?: { x: number; y: number; z: number } } | null {
     let best = null;
     let bd = Infinity;
+    // the SS ladder steps in the valve chambers climb the same way (fixed side, a way out at the top)
+    for (const t of LADDERS) {
+      const d = Math.hypot(t.x - wx, t.z - wz) - t.r;
+      if (d < Math.min(reach, 0.7) && d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    if (best) return best;
     for (const t of this.trunks) {
       const d = Math.hypot(t.x - wx, t.z - wz) - t.r;
       if (d < reach && d < bd) {
