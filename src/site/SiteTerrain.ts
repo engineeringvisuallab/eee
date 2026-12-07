@@ -338,13 +338,19 @@ export class SiteTerrain {
    * Lower the ground to `level` inside a footprint (a rotated rectangle, or a circle when `r` is given), anywhere in the grid.
    * Used under buried structures (tanks, channels, pits) so the ground does not fill them.
    */
-  dig(f: Hole, level: number): void {
+  dig(f: Hole, level: number, coll?: Hole): void {
     this.holes.push(f);
     this.digs.push(level);
+    this.collFoot.push(coll ?? f);
     this.rebuildCollision();
   }
 
   private digs: number[] = [];
+  /**
+   * Footprint lowered in the ground COLLIDER for each hole: the hole itself, or a larger one for a small buried box (a valve
+   * chamber) so that no 2 m triangle of the collider crosses its inside (the drawn ground is still cut only over the box).
+   */
+  private collFoot: Hole[] = [];
 
   /**
    * collHeights = the ground with every hole dug in. Re-made from `heights` each time, so the ground shaping done after a dig (the
@@ -355,7 +361,7 @@ export class SiteTerrain {
     if (!this.holes.length) return;
     this.collHeights = new Float32Array(this.heights);
     const H = this.collHeights;
-    this.holes.forEach((f, k) => {
+    this.collFoot.forEach((f, k) => {
       const level = this.digs[k];
       const R = f.r ?? Math.hypot(f.w ?? 0, f.d ?? 0) / 2;
       const c = Math.cos(f.yaw ?? 0);

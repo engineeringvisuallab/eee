@@ -176,6 +176,13 @@ export class SiteIntake {
     const R = physics.RAPIER;
     this.body = physics.world.createRigidBody(R.RigidBodyDesc.fixed());
     this.batch = new Batch(physics, this.body);
+    // the reservoir roof is the pump room floor (PL +7.45, M-04 sections 5-5 / 6-6), with the grating over the four pumps
+    const res = civil.boxes.find((b) => b.id === 'reservoir');
+    if (res?.roof && res.roof.top < 7.45) {
+      res.wallTop = 7.15;
+      res.roof.top = 7.45;
+      if (!res.roof.gratings.length) res.roof.gratings = [[-3.4, -1.6]];
+    }
     for (const b of civil.boxes) this.buildBox(b);
     this.buildTank();
     this.buildPiles();

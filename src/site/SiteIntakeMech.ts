@@ -11,7 +11,7 @@ import { Batch, type IntakeBox, type IntakeCivil } from './SiteIntake';
  *    DN800 DI outlet pipe (01OP01, 10 m) from the launder to the reservoir;
  *  - pre-settling tank: centrally driven half-bridge scraper (01BS01, SS316L): fixed walkway bridge, drive head on the central column,
  *    the cage and two scraper arms turning slowly over the floor;
- *  - sludge: two DN300 DI sludge pipes (01SL01) from the hopper to the sludge pit, submersible sand pump (01SP01, 30 m3/h) on the
+ *  - sludge: two DI dia 400 sludge pipes (01SL01) from the hopper to the sludge pit, submersible sand pump (01SP01, 30 m3/h) on the
  *    pit floor -9.00, SS DN80 discharge (01DP01) to the river;
  *  - reservoir pumping station (sections 5-5 / 6-6): four submersible pumps 660 m3/h x 27 m (01RP01..04) on the -3.00 sump floor,
  *    DN300 risers (01RS01..04) to +8.125, dismantling joint, swing check valve (01CV), motorized butterfly valve (01MV), pressure
@@ -229,11 +229,16 @@ export class SiteIntakeMech {
     const gr = ch.roof!.gratings[3];
     const u = (gr[0] + gr[1]) / 2;
     const top = C.p(u, floor + 0.15, 0);
-    const knee = C.p(u, floor - 2.4, 0);
+    // C-04 / M-02 section 1-1: straight down outside the tank wall to about -3.8, then the long inclined run through the hopper
+    // floor into the foot of the central column, which it enters at about RL -8.0 (column floor -8.66)
+    const knee = C.p(u, floor - 1.8, 0);
     const [kx, kz] = T.local(knee.x, knee.z);
     const kl = Math.hypot(kx, kz);
-    const col = T.p((kx / kl) * 1.3, -6.0, (kz / kl) * 1.3);
+    const col = T.p((kx / kl) * 0.8, -8.0, (kz / kl) * 0.8);
     this.pipe([top, knee, col], 0.47, DI);
+    // flanged joints at the bends (the double flange of the drawing at the lower bend)
+    this.ring(knee, col, 0.04, 0.56, 0.06, DI);
+    this.ring(knee, col, 0.09, 0.56, 0.06, DI);
     this.ring(top, knee, 0.02, 0.56, 0.06, DI);
     // DN800 outlet: from the launder (ledge -1.70) through the wall to the reservoir
     const [rx, rz] = T.local(res.x, res.z);
@@ -341,8 +346,9 @@ export class SiteIntakeMech {
     const [px, pz] = P.local(tk.x, tk.z);
     const pl = Math.hypot(px, pz);
     const wallPt = (y: number, off: number) => P.p((px / pl) * (inner + sl.wall + 0.05) - (pz / pl) * off, y, (pz / pl) * (inner + sl.wall + 0.05) + (px / pl) * off);
-    this.pipe([T.p(dx * 2.0, -5.6, dz * 2.0), wallPt(-8.0, -0.4), P.p((px / pl) * (inner - 0.2) - (pz / pl) * 0.4, -8.0, (pz / pl) * (inner - 0.2) + (px / pl) * 0.4)], 0.165, DI);
-    this.pipe([T.p(dx * 1.4, -6.6, dz * 1.4), wallPt(-8.6, 0.4), P.p((px / pl) * (inner - 0.2) + (pz / pl) * 0.4, -8.6, (pz / pl) * (inner - 0.2) - (px / pl) * 0.4)], 0.165, DI);
+    // M-03 section 3-3: the two sludge pipes are DI dia 400, falling to the pit at about -8.0 / -8.6
+    this.pipe([T.p(dx * 2.0, -5.6, dz * 2.0), wallPt(-8.0, -0.4), P.p((px / pl) * (inner - 0.2) - (pz / pl) * 0.4, -8.0, (pz / pl) * (inner - 0.2) + (px / pl) * 0.4)], 0.21, DI);
+    this.pipe([T.p(dx * 1.4, -6.6, dz * 1.4), wallPt(-8.6, 0.4), P.p((px / pl) * (inner - 0.2) + (pz / pl) * 0.4, -8.6, (pz / pl) * (inner - 0.2) - (px / pl) * 0.4)], 0.21, DI);
     // submersible sand pump on the pit floor, SS DN80 discharge up under the grating and away to the river
     const pump = P.p(-0.35, floor, -0.35);
     this.B.mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.75, 28).translate(pump.x, floor + 0.375, pump.z), PUMP);

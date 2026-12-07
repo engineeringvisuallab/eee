@@ -110,7 +110,7 @@ let shared: THREE.MeshLambertMaterial | null = null;
 const uOrigin = { value: new THREE.Vector2() };
 
 // ---- holes: the ground is not drawn over buried structures (tanks, channels, pits), see SiteTerrain.dig()
-const MAX_HOLES = 48; // WTP, CWR, intake tank / channel / pits ... (24 was full: the intake channel was not cut)
+const MAX_HOLES = 64; // WTP, CWR, intake tank / channel / pits ... (24 was full: the intake channel was not cut)
 const uHoleA = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // x, z, cos(yaw), sin(yaw)
 const uHoleB = { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4()) }; // half w, half d, r (> 0 = circle)
 const uHoleN = { value: 0 };

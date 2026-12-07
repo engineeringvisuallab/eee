@@ -47,6 +47,8 @@ import { TeleportMenu } from './TeleportMenu';
 import { Settings, LABEL_NEXT } from './SiteSettings';
 import { ScadaPanel } from './ScadaPanel';
 import { SiteIntakeMech } from './SiteIntakeMech';
+import { SiteIntakeHouse } from './SiteIntakeHouse';
+import { buildPlanChambers, digPlanChambers } from './ValveChamber';
 
 /** Start point: just outside the WTP main gate (set from wtp.json, local metres). */
 const PERF = new URLSearchParams(location.search).has('perf');
@@ -159,6 +161,10 @@ export class SiteEngine {
     }
     shapeWtpGround(terrain, intake);
     const intakePools = intake.civil ? shapeIntakeGround(terrain, intake.civil) : [];
+    // valve chambers on the raw water main / yard piping: you can climb down into them (ValveChamber)
+    SitePipes.digChambers(pipes, terrain);
+    // the flow meter / gate valve chambers of the WTP layout too
+    plan.detailed = [...(plan.detailed ?? []), ...digPlanChambers(plan.structures, plan.pad, terrain)];
     setSiteHoles(terrain.holes);
     // the WTP replaces whatever the satellite-traced houses/trees had inside the boundary
     layout.houses = layout.houses.filter((h) => polyDistance(plan.boundary, h.x, h.z) > 4);
@@ -243,6 +249,7 @@ export class SiteEngine {
       root.add(this.oht.root);
     }
     root.add(this.wtp.root);
+    buildPlanChambers(plan.structures, plan.pad, terrain, physics, this.wtp.root);
     // hand rails, water in the basins, the filter beds and their backwash cycle (on the SketchUp block)
     if (model && wtpDetail) {
       this.wtpDetail = new SiteWtpDetail(model, wtpDetail, physics, this.wtp, this.env.skyUniforms);
@@ -297,6 +304,9 @@ export class SiteEngine {
     );
     root.add(this.staff.root);
     if (intake) {
+      // the pump house block is built from its drawings (SiteIntakeHouse), not as plain boxes
+      const house = intake.civil ? intake.structures.find((s) => s.id === 'pumproom') : undefined;
+      if (house) intake.detailed = [...(intake.detailed ?? []), 'pumproom', 'control', 'office', 'toilet'];
       this.intake = new SiteWtp(terrain, intake, physics, this.env.skyUniforms);
       root.add(this.intake.root);
       if (intake.civil) {
@@ -304,6 +314,7 @@ export class SiteEngine {
         // mechanical: screens, gates, scraper, sludge pump, the four raw water pumps and their valves (M-01 .. M-04)
         this.intakeMech = new SiteIntakeMech(intake.civil, physics, this.intake);
         this.intake.root.add(this.intakeMech.root);
+        if (house) this.intake.root.add(new SiteIntakeHouse(house, physics, this.intake).root);
       }
     }
     // raw water main from the intake, WTP yard piping, valve chambers (U: see the buried pipes through the ground)
