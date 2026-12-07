@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLLECT_DROP, LAUNDERS, LAUNDER_WATER, NOTCH_BOTTOM, launderNotches } from './WtpSettlers';
+import { LAUNDERS, LAUNDER_WATER, NOTCH_BOTTOM, launderNotches } from './WtpSettlers';
 import { jetMaterial, jetMesh } from './WtpWeirs';
 import type { SkyUniforms } from '../water/WaterMaterial';
 import type { WtpDetailData } from './SiteWtpDetail';
@@ -13,7 +13,8 @@ import type { WtpDetailData } from './SiteWtpDetail';
  *    baffles, -x in the first, back +x in the second, -x in the third, and out to the settling tank; flocs grow on the way
  *    (dark specks more and bigger);
  *  - settling tanks: slow towards the filter end and the launder side, the flocs settle out (fewer, the water clears);
- *  - launders: settled water, quick, to the filter inlet channel;
+ *  - launders: the settled water pours through the V-notches on the inner faces of their walls and runs out to the end
+ *    channel under the outer walkway, on to the filter channels;
  *  - the filter inlet channel along the filter block: out from the middle to both rows of filters.
  *
  * Every surface carries a per-vertex flow vector (m/s at the design flow), a churn (white water) and a floc amount; the
@@ -266,7 +267,7 @@ export class WtpFlow {
       });
     }
     // ---- settling tanks and launders
-    // the settled water pours through the V-notches on both sides of every launder (WtpWeirs): about 1630 notches share the
+    // the settled water pours through the V-notches on the inner faces of the launder walls (WtpWeirs): about 1630 notches share the
     // plant flow, a head of some 33 mm each at 1560 m3/h; it falls 0.15 m onto the launder water
     const sed = d.basins.filter((b) => b.kind === 'sed').map((b) => ({ z0: b.r[1], z1: b.r[3] }));
     const notches = launderNotches(sed);
@@ -280,31 +281,39 @@ export class WtpFlow {
     for (const bs of d.basins) {
       const [x0, z0, x1, z1] = bs.r;
       if (bs.kind === 'sed') {
-        const toL = (z0 + z1) / 2 < -16.4 ? 1 : -1; // towards the collection channel (the middle)
-        // the basin surface one notch head over the V-notch bottoms, in strips between the launders (the launders are not full)
-        const cuts = LAUNDERS.map(([cx, w]) => [cx - w / 2 - 0.03, cx + w / 2 + 0.03]).sort((a, b) => a[0] - b[0]);
+        // away from the inlet (the middle of the block) towards the outer end, where the launders run out
+        const out = (z0 + z1) / 2 < -16.4 ? -1 : 1;
+        // the basin surface one notch head over the V-notch bottoms: over the plates and the launder wall tops, up to the
+        // notch plates on the inner faces of the walls (the launder channels themselves are lower, not full)
+        const cuts = LAUNDERS.map((l) => [l.c - l.w / 2, l.c + l.w / 2]).sort((a, b) => a[0] - b[0]);
         let xa = x0;
         for (const [la, lb] of [...cuts, [x1, x1]]) {
           if (la - xa > 0.01) {
             add(
-              surface(xa, z0, Math.min(la, x1), z1, NOTCH_BOTTOM + head, 0.5, (x) => {
-                const k = (x - x0) / (x1 - x0); // 1 at the inlet end, 0 at the filter end
-                return [-0.04, toL * 0.02 * (1 - k), 0, Math.max(0, k * k) * 0.6];
+              surface(Math.max(xa, x0), z0, Math.min(la, x1), z1, NOTCH_BOTTOM + head, 0.5, (x) => {
+                const k = (x - x0) / (x1 - x0); // 1 at the flocculator side, 0 at the filter side
+                return [-0.04, out * 0.02 * (1 - k), 0, Math.max(0, k * k) * 0.6];
               }),
               smat,
             );
           }
           xa = Math.max(xa, lb);
         }
-        // in the launders: lower, quick, towards the collection channel
-        for (const [cx, w] of LAUNDERS) add(surface(cx - w / 2, z0 + 0.05, cx + w / 2, z1 - 0.05, LAUNDER_WATER, 0.5, () => [0, toL * 0.5, 0.15, 0]), lmat);
-      } else if (bs.kind === 'clear') add(surface(x0, z0, x1, z1, bs.y - COLLECT_DROP, 0.5, () => [-0.45, 0, 0.1, 0]), lmat);
+        // in the launder channels: lower, quick, out to the end channel
+        for (const l of LAUNDERS) add(surface(l.c - l.w / 2, z0 + 0.05, l.c + l.w / 2, z1 - 0.05, LAUNDER_WATER, 0.5, () => [0, out * 0.5, 0.15, 0]), lmat);
+      } else if (bs.kind === 'clear') {
+        // inlet chambers (537 + 663 beside the 2000 inlet channel, SED-C-02): the flocculated water comes in through the gates
+        // and goes down through the perforated slab into the basin: a little above the basin level, stirred, full of flocs
+        const out = (z0 + z1) / 2 < -16.4 ? -1 : 1;
+        add(surface(x0, z0, x1, z1, NOTCH_BOTTOM + head + 0.015, 0.5, () => [0, out * 0.08, 0.12, 0.8]), smat);
+      }
     }
-    // ---- the filter inlet channel along the filter block, from the launders out to both rows
+    // ---- the filter inlet channel along the filter block (1000 wide, p91)
     add(
       surface(19.0, -29.0, 20.3, -3.8, INLET_CHANNEL_WATER, 0.5, (x, z) => {
+        // fed at both ends from the sedimentation end channels, slow towards the ends where the filter channels start
         const s = Math.sign(z + 16.4) || 1;
-        return [0, s * 0.35 * smooth(0, 2, Math.abs(z + 16.4)), 0.12 * smooth(2.5, 0, Math.abs(z + 16.4)), 0];
+        return [0, s * 0.08 * smooth(0, 6, Math.abs(z + 16.4)), 0.03, 0];
       }),
       lmat,
     );

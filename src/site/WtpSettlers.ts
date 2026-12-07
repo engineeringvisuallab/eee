@@ -3,31 +3,45 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { vNotchHead, type Notch } from './WtpWeirs';
 
 /**
- * Plate settlers and V-notch launders of the sedimentation basins (KWSP2-AWTP-SED-C-01 plan p91, SED-C-02 section 1-1 p92).
+ * Plate settlers and V-notch launders of the sedimentation basins (KWSP2-AWTP-SED-C-01 plan p91, SED-C-02 section 1-1 p92,
+ * top plan C-02 p82).
  *
- * Model coordinates (y = 0 at RL +6.80). Each sedimentation basin (x 20.47 .. 32.07, a middle wall at 26.12 .. 26.42) holds six
- * plate packs 1200 wide on 200 support beams; a pack is plates 1200 x 1500 x 3 mm, inclined 60 deg, 75 mm c/c across the
- * basin (z). Over every pack edge a 200 launder runs across the basin to the collection channel in the middle of the block:
- * its sides are cut with 90 deg V-notches (150 c/c), the basin water stands just above the notch bottoms and pours through
- * them, so the launders carry the settled water at a lower level (they are not full) to the collection channel.
+ * Model coordinates (y = 0 at RL +6.80). Across each basin (x 20.47 .. 32.07) the plan reads, from the wall:
+ *   175 half launder | 150 wall | 1200 plates | 200 wall | 350 launder | 200 wall | 1200 plates | ... | 150 wall | 175 half launder
+ * so six plate packs 1200 wide (plates 1200 x 1500 x 3 mm, 60 deg, 75 c/c along z), five full RCC launders (350 channel between
+ * two 200 walls; the middle one sits over the 300 middle wall) and a half launder against each basin wall (175 channel, one
+ * 150 wall). The launders run the length of the basin (z). The SS V-notch plates (90 deg notches at 150 c/c) are fixed on the
+ * INNER face of the launder walls: the basin water stands over the wall tops and pours through the notches into the channel.
+ * The launders are closed at the inlet end (the middle of the block) and run out at the outer end into the end channel under
+ * the outer walkway, which takes the settled water to the filter inlet channel (arrows on p91).
  */
 export const PACKS: [number, number][] = [
   [20.79, 21.99], [22.74, 23.94], [24.69, 25.89],
   [26.64, 27.84], [28.59, 29.79], [30.54, 31.74],
 ];
-/** launder centre x and inner width */
-export const LAUNDERS: [number, number][] = [
-  [20.62, 0.15], [22.365, 0.2], [24.315, 0.2], [26.0, 0.18],
-  [26.53, 0.18], [28.215, 0.2], [30.165, 0.2], [31.9, 0.15],
+/** A launder: channel centre x and inner width, wall thickness on its -x / +x side (0: the basin wall is that side). */
+export interface Launder {
+  c: number;
+  w: number;
+  wl: number;
+  wr: number;
+}
+export const LAUNDERS: Launder[] = [
+  { c: 20.5575, w: 0.175, wl: 0, wr: 0.15 },
+  ...[22.365, 24.315, 26.265, 28.215, 30.165].map((c) => ({ c, w: 0.35, wl: 0.2, wr: 0.2 })),
+  { c: 31.98, w: 0.18, wl: 0.15, wr: 0 },
 ];
 export const PLATE_TOP = 6.37; // 754 under the wall top
 export const NOTCH_BOTTOM = 6.95;
 export const NOTCH_TOP = 7.03;
+/** RCC launder wall top: under the notch bottoms, so the basin water runs over it to the notch plate on its inner face */
+export const LAUNDER_WALL_TOP = 6.9;
 export const LAUNDER_WATER = 6.8;
-export const LAUNDER_FLOOR = 6.55;
-/** collection channel water (the 1200 channels in the middle), lower than the launders: the launders spill into it freely,
- * and it stands higher than the filter inlet channel it feeds (+6.66 > +6.60 > distribution channel +6.55, see WtpFlow) */
-export const COLLECT_DROP = 0.3;
+export const LAUNDER_FLOOR = 6.45;
+/** the notch plate (5 mm SS) from here up to the notch tops, bolted to the inner face of the wall */
+const PLATE_BOTTOM = 6.76;
+/** end channel under the outer walkway (z beyond the basin's outer end): the launders run out into it */
+export const END_CHANNEL_WATER = 6.72;
 
 /** Basin z ranges and which end is the collection channel (the side towards z -16.4). */
 export interface SedBasin {
@@ -36,7 +50,6 @@ export interface SedBasin {
 }
 
 const PITCH = 0.15;
-const WALL = 0.03;
 
 export function buildSettlers(basins: SedBasin[]): THREE.Group {
   const g = new THREE.Group();
@@ -63,70 +76,71 @@ export function buildSettlers(basins: SedBasin[]): THREE.Group {
   pm.instanceMatrix.needsUpdate = true;
   g.add(pm);
 
-  // ---- launders: floor, V-notched sides, end plates
+  // ---- launders: RCC floor and walls, the SS V-notch plates on the inner faces of the walls, closed at the inlet end
   const steel: THREE.BufferGeometry[] = [];
-  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+  const rcc: THREE.BufferGeometry[] = [];
+  const box = (into: THREE.BufferGeometry[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
     const b = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).toNonIndexed();
     b.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     b.deleteAttribute('uv');
-    steel.push(b);
+    into.push(b);
   };
   const notch: number[] = [];
   for (const b of basins) {
-    for (const [cx, w] of LAUNDERS) {
-      const za = b.z0 + 0.05;
-      const zb = b.z1 - 0.05;
-      box(cx - w / 2 - WALL, LAUNDER_FLOOR - 0.04, za, cx + w / 2 + WALL, LAUNDER_FLOOR, zb); // floor
-      for (const s of [-1, 1]) {
-        const x = cx + s * (w / 2 + WALL / 2);
-        box(x - WALL / 2, LAUNDER_FLOOR, za, x + WALL / 2, NOTCH_BOTTOM, zb); // side up to the notch bottoms
-        // the notched strip: a zigzag face from the notch bottoms up to the top between the notches
+    const za = b.z0 + 0.05;
+    const zb = b.z1 - 0.05;
+    // the inlet end is the one towards the middle of the block (z -16.4)
+    const inner = Math.abs(za + 16.4) < Math.abs(zb + 16.4) ? za : zb;
+    for (const l of LAUNDERS) {
+      const x0 = l.c - l.w / 2;
+      const x1 = l.c + l.w / 2;
+      box(rcc, x0 - l.wl, LAUNDER_FLOOR - 0.15, za, x1 + l.wr, LAUNDER_FLOOR, zb); // floor slab
+      if (l.wl > 0) box(rcc, x0 - l.wl, LAUNDER_FLOOR, za, x0, LAUNDER_WALL_TOP, zb);
+      if (l.wr > 0) box(rcc, x1, LAUNDER_FLOOR, za, x1 + l.wr, LAUNDER_WALL_TOP, zb);
+      for (const [has, face, s] of [[l.wl > 0, x0, 1], [l.wr > 0, x1, -1]] as const) {
+        if (!has) continue;
+        const x = face + s * 0.003; // the plate on the inner face
+        box(steel, Math.min(x, x + s * 0.005), PLATE_BOTTOM, za, Math.max(x, x + s * 0.005), NOTCH_BOTTOM, zb);
         for (let z = za; z + PITCH <= zb + 1e-6; z += PITCH) {
           const zm = z + PITCH / 2;
           notch.push(x, NOTCH_BOTTOM, z, x, NOTCH_TOP, z, x, NOTCH_BOTTOM, zm);
           notch.push(x, NOTCH_BOTTOM, zm, x, NOTCH_TOP, z + PITCH, x, NOTCH_BOTTOM, z + PITCH);
         }
       }
-      // closed at the outer end
-      const outer = Math.abs(za + 16.4) > Math.abs(zb + 16.4) ? za : zb;
-      box(cx - w / 2, LAUNDER_FLOOR, outer - WALL / 2, cx + w / 2, NOTCH_TOP, outer + WALL / 2);
+      // closed at the inlet end; the outer end is open to the end channel
+      box(rcc, x0, LAUNDER_FLOOR, inner - 0.1, x1, NOTCH_TOP, inner + 0.1);
     }
   }
   const ng = new THREE.BufferGeometry();
   ng.setAttribute('position', new THREE.Float32BufferAttribute(notch, 3));
   ng.computeVertexNormals();
-  const sm = mergeGeometries(steel.map((s) => {
+  const clean = (s: THREE.BufferGeometry) => {
     for (const a of Object.keys(s.attributes)) if (a !== 'position' && a !== 'normal') s.deleteAttribute(a);
     return s;
-  }), false)!;
+  };
+  const sm = mergeGeometries(steel.map(clean), false)!;
   const lm = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.6, roughness: 0.45, side: THREE.DoubleSide });
-  g.add(new THREE.Mesh(sm, lm), new THREE.Mesh(ng, lm));
+  const cm = new THREE.Mesh(mergeGeometries(rcc.map(clean), false)!, new THREE.MeshLambertMaterial({ color: 0xb7b2a6 }));
+  cm.receiveShadow = true;
+  g.add(new THREE.Mesh(sm, lm), new THREE.Mesh(ng, lm), cm);
   // (the water pouring through the notches is drawn by WtpFlow, launderNotches + WtpWeirs, so it follows the plant flow)
   return g;
 }
 
-/** Basin walls the launders stand against (model x): the basin ends and the middle wall. A launder side closer than 0.12 m
- * to one has no water in front of it, so no water pours through its notches. */
-const WALLS: [number, number][] = [[20.0, 20.47], [26.12, 26.42], [32.07, 32.5]];
-
 /**
- * Every V-notch with water pouring through it, on both sides of every launder (the sides against a wall excepted): the notch
- * bottom on the side plate, the water leaving towards the launder centre. `h` is the head at the design flow 1560 m3/h, the
- * flow shared evenly over all the notches of both basins.
+ * Every V-notch with water pouring through it: along the inner face of every launder wall (both walls of a full launder, the
+ * one wall of a half launder), the water leaving into the launder channel. `h` is the head at the design flow 1560 m3/h,
+ * the flow shared evenly over all the notches of both basins.
  */
 export function launderNotches(basins: SedBasin[], q = 1560 / 3600): Notch[] {
   const out: Notch[] = [];
   for (const b of basins) {
-    for (const [cx, w] of LAUNDERS) {
-      const za = b.z0 + 0.05;
-      const zb = b.z1 - 0.05;
-      for (const s of [-1, 1]) {
-        const x = cx + s * (w / 2 + WALL / 2);
-        const face = x + s * (WALL / 2);
-        // gap from this side to the next wall the way it faces
-        const gap = (a: number, c: number) => (s > 0 ? a - face : face - c);
-        if (WALLS.some(([a, c]) => gap(a, c) > -0.05 && gap(a, c) < 0.12)) continue;
-        for (let z = za; z + PITCH <= zb + 1e-6; z += PITCH) out.push({ x: x - s * (WALL / 2), y: NOTCH_BOTTOM, z: z + PITCH / 2, nx: -s, nz: 0, h: 0 });
+    const za = b.z0 + 0.05;
+    const zb = b.z1 - 0.05;
+    for (const l of LAUNDERS) {
+      for (const [has, face, s] of [[l.wl > 0, l.c - l.w / 2, 1], [l.wr > 0, l.c + l.w / 2, -1]] as const) {
+        if (!has) continue;
+        for (let z = za; z + PITCH <= zb + 1e-6; z += PITCH) out.push({ x: face + s * 0.006, y: NOTCH_BOTTOM, z: z + PITCH / 2, nx: s, nz: 0, h: 0 });
       }
     }
   }

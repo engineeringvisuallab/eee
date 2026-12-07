@@ -48,9 +48,9 @@ export const GRATINGS: Rect[] = build();
 export const UNDER_WATER: [number, number, number, number, number][] = (() => {
   const w: [number, number, number, number, number][] = [
     [X0 + 0.2, Z0 + 0.1, X0 + 19.0, Z0 + 1.3, 6.55], // distribution channel under the filter walkway: over the inlet V-notches (bottom +6.34)
-    [20.5, Z0 + 0.1, 32.0, Z0 + 0.95, 6.6], // under the sedimentation outer walkway
+    [20.5, Z0 + 0.1, 32.0, Z0 + 0.95, 6.72], // end channel under the sedimentation outer walkway (the launders run out into it)
     [32.1, -29.5, 33.75, -3.25, 6.8], // floc -> sedimentation channel
   ];
   const m = w.map(([x0, z0, x1, z1, y]) => [x0, 2 * MID - z1, x1, 2 * MID - z0, y] as [number, number, number, number, number]);
-  return [...w, ...m.slice(0, 2), [20.5, MID - 0.95, 32.0, MID + 0.95, 6.6]];
+  return [...w, ...m.slice(0, 2), [20.5, MID - 0.95, 32.0, MID + 0.95, 6.99]] // the 2000 inlet channel from the flocculators;
 })();
