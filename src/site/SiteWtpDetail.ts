@@ -690,6 +690,26 @@ function troughXs(b: { x0: number; x1: number }): number[] {
   return [b.x0 + (0.597 + 0.528) * s, b.x0 + (0.597 + 1.056 + 1.194 + 0.528) * s];
 }
 
+/**
+ * The walkway between the two flocculation units is 1200 wide on the top plan (KWSP2-AWTP-C-02 p82, centred on the 300 wall
+ * between the units, so it reaches 450 out over the channels on both sides); wtp_detail.json has it 700 wide. Widen the slab
+ * and move its hand rails (and the ends of the rails along the flocculator edge) out to the new edges.
+ */
+const FLOC_WALK: [number, number] = [-17.0, -15.8];
+function widenFlocWalkway(d: WtpDetailData): void {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.03;
+  for (const sl of d.slabs ?? []) if (near(sl[1], -16.75) && near(sl[3], -16.05) && sl[0] > 33) [sl[1], sl[3]] = FLOC_WALK;
+  for (const r of d.rails) {
+    if (Math.max(r[0], r[2]) < 33) continue;
+    for (const i of [1, 3]) {
+      if (near(r[i], -16.67)) r[i] = FLOC_WALK[0] + 0.08;
+      else if (near(r[i], -16.13)) r[i] = FLOC_WALK[1] - 0.08;
+      else if (near(r[i], -16.75)) r[i] = FLOC_WALK[0];
+      else if (near(r[i], -16.05)) r[i] = FLOC_WALK[1];
+    }
+  }
+}
+
 // ------------------------------------------------------------------ the whole block
 export class SiteWtpDetail {
   /** In model coordinates: a child of the model. */
@@ -717,6 +737,7 @@ export class SiteWtpDetail {
     model.updateMatrix();
     const f = model.matrix.clone(); // model -> WTP root
     const B = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
+    widenFlocWalkway(d);
     this.buildRails(d, f, B);
     this.buildWalkways(d, f, B);
     this.buildGratings(f, B, sky);
