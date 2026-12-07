@@ -25,6 +25,7 @@ import { SiteStaff, SiteTraffic, type LifeRoad } from './SiteLife';
 import { SiteRoads, offsetLine } from './SiteRoads';
 import { setSiteHoles, setSiteTerrainOrigin } from './SiteTerrainMaterial';
 import { SiteWtp, shapeWtpGround, type WtpPlan } from './SiteWtp';
+import { wtpCwOutlet } from './WtpModelParts';
 import { polyDistance, type Pool } from './SiteTerrain';
 import { SiteIntake, shapeIntakeGround } from './SiteIntake';
 import { SitePipes, type PipesData } from './SitePipes';
@@ -233,7 +234,7 @@ export class SiteEngine {
     this.wtp = new SiteWtp(terrain, plan, physics, this.env.skyUniforms, model);
     const cwrAt = cwrPlace(plan);
     if (cwrAt) {
-      this.cwr = new SiteCwr(cwrAt, physics, this.wtp);
+      this.cwr = new SiteCwr(cwrAt, physics, this.wtp, model ? wtpCwOutlet(plan) : undefined);
       root.add(this.cwr.root);
     }
     // overhead tank 400 m3 (p17, p18, pipes p111): staging with the stair inside, platform, gallery, the tank and its water

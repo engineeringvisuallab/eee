@@ -8,6 +8,7 @@ import { applySiteHoles } from './SiteTerrainMaterial';
 import type { Pool, SiteTerrain } from './SiteTerrain';
 import { SiteIprPump, shapeIprPumpGround, type IprPumpAt } from './SiteIprPump';
 import { buildIprAnchors, buildIprBasin } from './SiteIprBasin';
+import { dropModelParts } from './WtpModelParts';
 
 /** wtp.json, written by tools/wtp/make_wtp.py from the general layout drawing. All positions are game-local metres. */
 export interface WtpStructure {
@@ -141,6 +142,7 @@ export class SiteWtp {
       if (m.isMesh && hide.has((m.material as THREE.Material).name)) drop.push(m);
     });
     for (const o of drop) o.removeFromParent();
+    dropModelParts(model);
     // flat faces clipped away (model coordinates, a box per material): the part of every triangle that lies in the box (all
     // three corners within its height range) is cut out exactly, the rest kept, e.g. the cover slab over the open basins
     // + the holes for the walkway gratings (WtpGratings): the walkway top face (RL +13.80 .. +14.00) cut out under each one

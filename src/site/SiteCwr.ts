@@ -97,6 +97,8 @@ export class SiteCwr {
     readonly at: CwrAt,
     physics: PhysicsWorld,
     site: SiteWtp,
+    /** the DN850 outlet of the filter block (site coordinates, pipe centre): the clear water main starts there */
+    private wtpOutlet?: THREE.Vector3,
   ) {
     this.root.name = 'cwr';
     this.B = new Batch(physics, physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed()));
@@ -227,32 +229,45 @@ export class SiteCwr {
     this.box(PX1, PFLOOR, -PZ, HX, GL, PZ, RCC);
     this.box(PX1, GL, -PZ, HX, ROOF_Y[1], DZ0, RCC);
     this.box(PX1, GL, DZ1, HX, ROOF_Y[1], PZ, RCC);
-    this.box(PX1, GL + 2.1, DZ0, HX, ROOF_Y[1], DZ1, RCC);
+    // (the door head is at GL + 2.1, over the reservoir roof level: the lintel is in the brick wall above, see brick())
     this.entrance(GL, DZ0, DZ1);
     // superstructure: columns C1 (300) and brick walls from the reservoir roof up to GL + 4.0, windows, roof slab and parapet
     const r1 = ROOF_Y[1];
     for (const x of [PX0 - 0.3, HX - 0.3]) for (const z of [-PZ - 0.25, -0.15, PZ - 0.05]) this.box(x, r1, z, x + 0.3, PROOF, z + 0.3, RCC);
-    const brick = (x0: number, z0: number, x1: number, z1: number, alongZ: boolean) => {
-      // with two windows 1.2 x 1.0 (sill 1.0 over the reservoir roof)
+    const brick = (x0: number, z0: number, x1: number, z1: number, alongZ: boolean, door?: [number, number, number]) => {
+      // with two windows 1.2 x 1.0 (sill 1.0 over the reservoir roof); `door` = [u0, u1, head]: an opening from the reservoir
+      // roof level up to the door head with an RCC lintel (250) over it, and no window over the door
       const L = alongZ ? z1 - z0 : x1 - x0;
       const a0 = alongZ ? z0 : x0;
-      const wins = [a0 + L * 0.25, a0 + L * 0.75];
-      let a = a0;
-      for (const w of wins) {
-        const p = (u0: number, u1: number, y0: number, y1: number) =>
-          alongZ ? this.box(x0, y0, u0, x1, y1, u1, BRICK) : this.box(u0, y0, z0, u1, y1, z1, BRICK);
-        p(a, w - 0.6, r1, PROOF);
-        p(w - 0.6, w + 0.6, r1, r1 + 1.0);
-        p(w - 0.6, w + 0.6, r1 + 2.0, PROOF);
-        const g = alongZ ? [x0 + 0.1, r1 + 1.0, w - 0.6, x1 - 0.1, r1 + 2.0, w + 0.6] : [w - 0.6, r1 + 1.0, z0 + 0.1, w + 0.6, r1 + 2.0, z1 - 0.1];
-        this.box(g[0], g[1], g[2], g[3], g[4], g[5], GLASS, true);
-        a = w + 0.6;
+      type Gap = { u0: number; u1: number; win: boolean };
+      const gaps: Gap[] = [a0 + L * 0.25, a0 + L * 0.75].map((w) => ({ u0: w - 0.6, u1: w + 0.6, win: true }));
+      if (door) {
+        for (let i = gaps.length - 1; i >= 0; i--) if (gaps[i].u1 > door[0] - 0.4 && gaps[i].u0 < door[1] + 0.4) gaps.splice(i, 1);
+        gaps.push({ u0: door[0], u1: door[1], win: false });
+        gaps.sort((p, q) => p.u0 - q.u0);
       }
-      if (alongZ) this.box(x0, r1, a, x1, PROOF, z1, BRICK);
-      else this.box(a, r1, z0, x1, PROOF, z1, BRICK);
+      const p = (u0: number, u1: number, y0: number, y1: number, c = BRICK) =>
+        alongZ ? this.box(x0, y0, u0, x1, y1, u1, c) : this.box(u0, y0, z0, u1, y1, z1, c);
+      let a = a0;
+      for (const gp of gaps) {
+        p(a, gp.u0, r1, PROOF);
+        if (gp.win) {
+          p(gp.u0, gp.u1, r1, r1 + 1.0);
+          p(gp.u0, gp.u1, r1 + 2.0, PROOF);
+          const g = alongZ ? [x0 + 0.1, r1 + 1.0, gp.u0, x1 - 0.1, r1 + 2.0, gp.u1] : [gp.u0, r1 + 1.0, z0 + 0.1, gp.u1, r1 + 2.0, z1 - 0.1];
+          this.box(g[0], g[1], g[2], g[3], g[4], g[5], GLASS, true);
+        } else {
+          const head = door![2];
+          p(gp.u0 - 0.15, gp.u1 + 0.15, head, head + 0.25, RCC); // lintel, 150 bearing each side
+          p(gp.u0, gp.u1, head + 0.25, PROOF);
+        }
+        a = gp.u1;
+      }
+      p(a, alongZ ? z1 : x1, r1, PROOF);
     };
     brick(PX0 - 0.3, -PZ, PX0 - 0.05, PZ, true);
-    brick(HX - 0.25, -PZ, HX, PZ, true);
+    // road side: the entrance door goes up through the reservoir roof level (GL + 2.1 = +8.60 > +7.75), so the brick wall is open over it
+    brick(HX - 0.25, -PZ, HX, PZ, true, [DZ0, DZ1, GL + 2.1]);
     brick(PX0 - 0.3, -PZ - 0.25, HX, -PZ, false);
     brick(PX0 - 0.3, PZ, HX, PZ + 0.25, false);
     this.box(PX0 - 0.45, PROOF, -PZ - 0.4, HX + 0.15, PROOF + 0.15, PZ + 0.4, ROOF);
@@ -504,11 +519,20 @@ export class SiteCwr {
     const xA = (437 - 295) / 14.6;
     const xB = (465 - 295) / 14.6;
     const xM = (520 - 295) / 14.6; // main along the road side
-    // the filter block ends at local z -54.0 (its clear water channel box x 3.6 .. 14.6 in front): the main leaves the end
-    // wall beside the box at the filter bottom level and turns down 3 m out
-    const o = this.v(3.42, 6.125 - r85, -54.6);
-    const o1 = this.v(3.42, 6.125 - r85, -51.4);
-    this.pipe([o, o1, this.v(o1.x, HC, o1.z), this.v(o1.x, HC, zA - 2.5), this.v(xM, HC, zA - 2.5), this.v(xM, HC, zB + 1.0), this.v(xB, HC, zB + 1.0), this.v(xB, HC, zB)], r85, CL, 6);
+    // one DN850 main from the filter block to the reservoir (the SketchUp block's own copy of it is taken out, SiteWtp
+    // MODEL_DROP): it leaves the end wall of the filter block at its outlet (clear water channel, centre RL +7.925), runs
+    // level 1.6 m out, turns straight down to the buried level and on along the strip to both reservoir ends.
+    // Without the model: the old start beside the clear water channel box (local z -54.0 is the filter block end).
+    const inv = new THREE.Matrix4().copy(this.f).invert();
+    const o = this.wtpOutlet ? this.wtpOutlet.clone().applyMatrix4(inv) : this.v(3.42, 6.125 - r85, -54.6);
+    const o1 = this.v(o.x, o.y, o.z + 1.6);
+    const o2 = this.v(o.x, HC, o1.z);
+    // a puddle flange where the main comes out of the wall, a dismantling joint and the isolating butterfly valve 1 m out
+    this.valveBody(this.v(o.x, o.y, o.z + 0.15), r85 * 0.95, 'z', CL);
+    this.valveBody(this.v(o.x, o.y, o.z + 0.75), r85 * 0.85, 'z', 0x5a6670);
+    this.valveBody(this.v(o.x, o.y, o.z + 1.05), r85, 'z', 0x2b3a4a);
+    this.B.box(this.f, o.x, o.y + r85, o.z + 1.05, 0.35, 0.35, 0.3, 0xc8a020, false); // gear box
+    this.pipe([o, o1, o2, this.v(o.x, HC, zA - 2.5), this.v(xM, HC, zA - 2.5), this.v(xM, HC, zB + 1.0), this.v(xB, HC, zB + 1.0), this.v(xB, HC, zB)], r85, CL, 6);
     // branch at the -z end (tee off the main)
     this.pipe([this.v(xA, HC, zA - 2.5), this.v(xA, HC, zA)], r85, CL);
     const inlet = (x: number, zr: number, zw: number) => {

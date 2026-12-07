@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { COLLECT_DROP, LAUNDERS, LAUNDER_WATER, NOTCH_BOTTOM } from './WtpSettlers';
+import { COLLECT_DROP, LAUNDERS, LAUNDER_WATER, NOTCH_BOTTOM, launderNotches } from './WtpSettlers';
+import { jetMaterial, jetMesh } from './WtpWeirs';
 import type { SkyUniforms } from '../water/WaterMaterial';
 import type { WtpDetailData } from './SiteWtpDetail';
 
@@ -175,9 +176,15 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Filter inlet channel along the filter block (from the collection channel to both rows) and the distribution channels
+ * under the outer walkways that feed the filter inlet V-notches (model y; RL = y + 6.80). */
+export const INLET_CHANNEL_WATER = 6.6;
+export const DISTRIBUTION_WATER = 6.55;
+
 export class WtpFlow {
   private q = { value: 1 };
   private mats: THREE.ShaderMaterial[] = [];
+  private launderJets?: THREE.ShaderMaterial;
 
   constructor(local: THREE.Group, model: THREE.Object3D, d: WtpDetailData, sky: SkyUniforms, time: { value: number }) {
     const add = (g: THREE.BufferGeometry, m: THREE.ShaderMaterial) => {
@@ -259,19 +266,28 @@ export class WtpFlow {
       });
     }
     // ---- settling tanks and launders
+    // the settled water pours through the V-notches on both sides of every launder (WtpWeirs): about 1630 notches share the
+    // plant flow, a head of some 33 mm each at 1560 m3/h; it falls 0.15 m onto the launder water
+    const sed = d.basins.filter((b) => b.kind === 'sed').map((b) => ({ z0: b.r[1], z1: b.r[3] }));
+    const notches = launderNotches(sed);
+    const head = notches[0]?.h ?? 0.03;
+    if (notches.length) {
+      this.launderJets = jetMaterial(sky, time, LAUNDER_WATER, 0x3f6f68, 0.38);
+      local.add(jetMesh(notches, this.launderJets, 6, 5, 8));
+    }
     const smat = flowMaterial(sky, time, this.q, 0x2c5550, 0x5d5a40, 0.15, 0.75, 1);
     const lmat = flowMaterial(sky, time, this.q, 0x24504c, 0x5d5a40, 0.04, 0.7, 0);
     for (const bs of d.basins) {
       const [x0, z0, x1, z1] = bs.r;
       if (bs.kind === 'sed') {
         const toL = (z0 + z1) / 2 < -16.4 ? 1 : -1; // towards the collection channel (the middle)
-        // the basin surface just over the V-notch bottoms, in strips between the launders (the launders are not full)
+        // the basin surface one notch head over the V-notch bottoms, in strips between the launders (the launders are not full)
         const cuts = LAUNDERS.map(([cx, w]) => [cx - w / 2 - 0.03, cx + w / 2 + 0.03]).sort((a, b) => a[0] - b[0]);
         let xa = x0;
         for (const [la, lb] of [...cuts, [x1, x1]]) {
           if (la - xa > 0.01) {
             add(
-              surface(xa, z0, Math.min(la, x1), z1, NOTCH_BOTTOM + 0.03, 0.5, (x) => {
+              surface(xa, z0, Math.min(la, x1), z1, NOTCH_BOTTOM + head, 0.5, (x) => {
                 const k = (x - x0) / (x1 - x0); // 1 at the inlet end, 0 at the filter end
                 return [-0.04, toL * 0.02 * (1 - k), 0, Math.max(0, k * k) * 0.6];
               }),
@@ -286,7 +302,7 @@ export class WtpFlow {
     }
     // ---- the filter inlet channel along the filter block, from the launders out to both rows
     add(
-      surface(19.0, -29.0, 20.3, -3.8, 5.9, 0.5, (x, z) => {
+      surface(19.0, -29.0, 20.3, -3.8, INLET_CHANNEL_WATER, 0.5, (x, z) => {
         const s = Math.sign(z + 16.4) || 1;
         return [0, s * 0.35 * smooth(0, 2, Math.abs(z + 16.4)), 0.12 * smooth(2.5, 0, Math.abs(z + 16.4)), 0];
       }),
@@ -298,5 +314,10 @@ export class WtpFlow {
   setFlow(q: number): void {
     const k = Math.max(0, q) / 1560;
     this.q.value += (k - this.q.value) * 0.02; // the water speeds up / slows down gradually
+    // the notch head goes with Q^0.4; with no flow nothing pours
+    if (this.launderJets) {
+      this.launderJets.uniforms.uHeadK.value = Math.pow(Math.max(0, this.q.value), 0.4);
+      this.launderJets.visible = this.q.value > 0.02;
+    }
   }
 }

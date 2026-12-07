@@ -7,6 +7,7 @@ import type { SiteWtp } from './SiteWtp';
 import { WtpFlow } from './WtpFlow';
 import { GRATINGS, UNDER_WATER } from './WtpGratings';
 import { buildSettlers } from './WtpSettlers';
+import { jetMaterial, jetMesh, vNotchHead, type Notch } from './WtpWeirs';
 
 /**
  * Details on the SketchUp treatment block (all in model coordinates: y = 0 at RL +6.80, x from the filter end to the chemical
@@ -19,6 +20,9 @@ import { buildSettlers } from './WtpSettlers';
  *    and the backwash cycle: filtering (max WL +11.96) -> drain down to +9.75 -> air scour (bubbles boil through the bed) ->
  *    water wash from the backwash overhead tank (bed expands, dirty water over the trough lips) -> refill -> filtering.
  *    One filter at a time is washed automatically, in turn; `backwash(i)` starts one (for SCADA later).
+ *  - the filter inlet: settled water pours from the distribution channel through the two 90 deg V-notch weirs in each filter's
+ *    inlet wall (head ~0.21 m at the design flow), falls onto the filter water and churns it white where it lands; the
+ *    inlets shut for the wash. The filter water is clear: the sand shows through it (fading with depth), with caustics.
  */
 
 export interface WtpDetailData {
@@ -143,6 +147,127 @@ function tankWater(sky: SkyUniforms, time: { value: number }, clear: number, dir
   return m;
 }
 
+// ------------------------------------------------------------------ filter water: clear, deep, the bed seen through it
+/**
+ * The water standing over a filter bed (1.3 .. 2.3 m deep). Settled water is clear (a few NTU): you see the sand through it,
+ * fading with the depth and the slant of the view (Beer-Lambert: the light path is depth / cos(view)), tinted blue-green;
+ * the surface mirrors the sky at a glancing view (Fresnel) and glints in the sun. The two inlet jets (V-notch weirs) land
+ * near the inlet wall: white water and a plume of bubbles there, rings spreading over the filter from them, gentle ripples
+ * elsewhere. In the wash the bed's dirt clouds it (uTurb) and the air scour boils it (uChurn).
+ */
+const FILTER_VERT = /* glsl */ `
+#include <fog_pars_vertex>
+varying vec3 vW;
+varying vec2 vL;
+void main() {
+  vL = position.xz;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  vec4 mvPosition = viewMatrix * w;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`;
+const FILTER_FRAG = /* glsl */ `
+#include <fog_pars_fragment>
+uniform float uTime, uTurb, uChurn, uDepth;
+uniform vec4 uImp[2]; // landing point x, z (model), strength 0..1, radius (m)
+uniform vec3 uClear, uDirty, uHorizon, uZenith, uSunColor, uSunDir;
+varying vec3 vW;
+varying vec2 vL;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float wave(vec2 p) {
+  float a = n(p * 2.5 + uTime * 0.25) * 0.5 + n(p * 6.0 - uTime * 0.4) * 0.3 + n(p * 13.0 + uTime * 0.9) * 0.2;
+  for (int i = 0; i < 2; i++) {
+    float s = uImp[i].z;
+    if (s <= 0.0) continue;
+    float r = length(p - uImp[i].xy);
+    a += s * 0.35 * sin(r * 16.0 - uTime * 8.0) * exp(-r * 0.9);           // rings from the jet
+    a += s * 1.4 * n(p * 9.0 + uTime * 3.5) * exp(-r * r / (uImp[i].w * uImp[i].w)); // boil where it lands
+  }
+  a += uChurn * (n(p * 5.0 + vec2(0.0, uTime * 3.0)) * 0.8 + n(p * 12.0 - uTime * 5.0) * 0.6);
+  return a;
+}
+void main() {
+  vec2 p = vL;
+  float e = 0.03;
+  float dx = (wave(p + vec2(e, 0.0)) - wave(p - vec2(e, 0.0))) / (2.0 * e);
+  float dz = (wave(p + vec2(0.0, e)) - wave(p - vec2(0.0, e))) / (2.0 * e);
+  float amp = 0.012 + uChurn * 0.08;
+  vec3 N = normalize(vec3(-dx * amp, 1.0, -dz * amp));
+  vec3 V = normalize(cameraPosition - vW);
+  float cosV = max(abs(V.y), 0.12);
+  float fr = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  vec3 R = reflect(-V, N);
+  vec3 sky = mix(uHorizon, uZenith, clamp(R.y, 0.0, 1.0));
+  float dayK = clamp(dot(uZenith, vec3(0.3, 0.59, 0.11)) * 2.5, 0.06, 1.0);
+  // how much of the bed shows through: clear water ~0.35 /m, the wash water several /m
+  float kd = mix(0.22, 5.0, smoothstep(0.12, 0.7, uTurb));
+  float tr = exp(-kd * max(uDepth, 0.0) / cosV);
+  vec3 body = mix(uClear, uDirty, uTurb) * dayK;
+  // what the eye gets: bed * tr * (1 - fr) + water body * (1 - tr) * (1 - fr) + sky * fr (the bed comes from blending)
+  float a = 1.0 - tr * (1.0 - fr);
+  vec3 col = (body * (1.0 - tr) * (1.0 - fr) + sky * fr) / max(a, 0.001);
+  col += uSunColor * pow(max(dot(R, normalize(uSunDir)), 0.0), 180.0) * 1.5 / max(a, 0.2);
+  // white water and bubbles where the jets land, drifting off into the filter
+  float foam = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float s = uImp[i].z;
+    if (s <= 0.0) continue;
+    vec2 d = p - uImp[i].xy;
+    float r = length(d);
+    float b = n(p * 23.0 + vec2(uTime * 1.3, -uTime * 1.9)) * 0.55 + n(p * 61.0 - uTime * 3.0) * 0.45;
+    float core = smoothstep(uImp[i].w * 0.6, 0.0, r);
+    float halo = smoothstep(uImp[i].w * 1.5, uImp[i].w * 0.4, r);
+    foam += s * (core * (0.65 + 0.35 * b) + smoothstep(0.58, 0.8, b) * halo * 0.7);
+  }
+  foam += uChurn * smoothstep(0.5, 0.85, n(p * 7.0 + vec2(uTime * 2.0, -uTime * 1.3)) * 0.6 + n(p * 19.0 - uTime * 4.0) * 0.4);
+  foam = clamp(foam, 0.0, 1.0);
+  col = mix(col, vec3(0.9, 0.92, 0.9) * dayK, foam * 0.9);
+  a = max(a, foam * 0.95);
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`;
+
+function filterWater(sky: SkyUniforms, time: { value: number }): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    vertexShader: FILTER_VERT,
+    fragmentShader: FILTER_FRAG,
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        uTurb: { value: 0.03 },
+        uChurn: { value: 0 },
+        uDepth: { value: 1.3 },
+        uImp: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uClear: { value: new THREE.Color(0x2e6a66) },
+        uDirty: { value: new THREE.Color(0x6b5638) },
+      },
+    ]),
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+  m.uniforms.uTime = time;
+  m.uniforms.uHorizon = sky.uHorizon;
+  m.uniforms.uZenith = sky.uZenith;
+  m.uniforms.uSunColor = sky.uSunColor;
+  m.uniforms.uSunDir = sky.uSunDir;
+  return m;
+}
+
+/** The filter inlet V-notch plates of the SketchUp block (one 90 deg notch, bottom +13.14, in each of the two wall openings
+ * of a filter, on the distribution channel side): plate centres (model x), the notch bottom and the plate plane. */
+const INLET_NOTCH_X = [1.085, 3.335, 5.885, 8.135, 10.685, 12.935, 15.485, 17.735];
+const INLET_NOTCH_Y = 6.34;
+
 // ------------------------------------------------------------------ sand: a grained, uneven bed (geometry + per-grain colour)
 function sandMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 });
@@ -150,10 +275,12 @@ function sandMaterial(): THREE.MeshStandardMaterial {
   m.userData.uExpand = { value: 0 };
   m.userData.uFluid = { value: 0 };
   m.userData.uTime = { value: 0 };
+  m.userData.uCaust = { value: 0 };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uExpand = m.userData.uExpand;
     sh.uniforms.uFluid = m.userData.uFluid;
     sh.uniforms.uTime = m.userData.uTime;
+    sh.uniforms.uCaust = m.userData.uCaust;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uExpand, uFluid, uTime;\nvarying vec3 vSand;')
       .replace(
@@ -164,7 +291,20 @@ function sandMaterial(): THREE.MeshStandardMaterial {
       );
     // grains of 0.6 .. 1.2 mm: each cell its own shade (quartz light, some dark), drawn from the position, no image texture
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSand;\nfloat gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vSand;
+        uniform float uCaust, uTime;
+        float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        // caustics: the sun focused by the ripples into a moving net of bright lines on the bed under clear water
+        float caust(vec2 p, float t) {
+          vec2 q = p + vec2(sin(t * 0.7 + p.y * 1.3), cos(t * 0.6 + p.x * 1.1)) * 0.35;
+          float a = abs(sin(q.x * 3.1 + sin(q.y * 2.3 + t) * 1.5));
+          float b = abs(sin(q.y * 3.4 + sin(q.x * 2.7 - t * 1.1) * 1.5));
+          return pow(1.0 - min(a, b), 6.0);
+        }`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -175,7 +315,8 @@ function sandMaterial(): THREE.MeshStandardMaterial {
         float edge = smoothstep(0.5, 0.32, max(abs(gf.x), abs(gf.y)));
         float shade = mix(0.72, 1.18, g1) * mix(0.85, 1.0, edge);
         if (g2 > 0.93) shade *= 0.45;
-        diffuseColor.rgb *= shade;`,
+        diffuseColor.rgb *= shade;
+        diffuseColor.rgb *= 1.0 + uCaust * 0.7 * caust(vSand.xz * 2.2, uTime * 1.3);`,
       );
   };
   return m;
@@ -278,6 +419,12 @@ class FilterBay {
   private bubV: Float32Array;
   readonly sandMat: THREE.MeshStandardMaterial;
   private wmat: THREE.ShaderMaterial;
+  private troughMat: THREE.ShaderMaterial;
+  /** the inlet V-notches (model coordinates), their design head, the jets pouring through them */
+  readonly inlets: Notch[];
+  private inletH: number;
+  private jets: THREE.Mesh;
+  private jetMat: THREE.ShaderMaterial;
 
   constructor(
     readonly name: string,
@@ -322,19 +469,28 @@ class FilterBay {
       group.add(im);
       gravelMeshes.push(im);
     });
-    // the water in the filter box
-    this.wmat = tankWater(sky, time, 0x6f9590, 0x6b5638, this.turb, 0.2);
+    // the water in the filter box (geometry in model x / z, the mesh moved up and down with the level)
+    this.wmat = filterWater(sky, time);
     const wg = new THREE.PlaneGeometry(w, d);
     wg.rotateX(-Math.PI / 2);
+    wg.translate(cx, 0, cz);
     this.water = new THREE.Mesh(wg, this.wmat);
-    this.water.position.set(cx, this.level, cz);
+    this.water.position.set(0, this.level, 0);
     this.water.renderOrder = 3;
     group.add(this.water);
+    // the inlet: settled water from the distribution channel pours in through the two V-notch weirs in the inlet wall
+    const pz = b.gallery > 0 ? b.z0 - 0.15 : b.z1 + 0.15;
+    this.inletH = vNotchHead(Q_DESIGN / 3600 / 2);
+    this.inlets = INLET_NOTCH_X.filter((x) => x > b.x0 && x < b.x1).map((x) => ({ x, y: INLET_NOTCH_Y, z: pz, nx: 0, nz: b.gallery, h: this.inletH }));
+    this.jetMat = jetMaterial(sky, time, this.level, 0x4f857d, 0.4);
+    this.jets = jetMesh(this.inlets, this.jetMat, 16, 18, 20);
+    group.add(this.jets);
     // dirty water running in the two wash-water troughs (only in the wash)
+    this.troughMat = tankWater(sky, time, 0x6f9590, 0x6b5638, 0.6, 0.85);
     for (const tx of troughXs(b)) {
       const tg = new THREE.PlaneGeometry(0.756, d - 0.15);
       tg.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(tg, this.wmat);
+      const m = new THREE.Mesh(tg, this.troughMat);
       m.position.set(tx, TROUGH_LIP - 0.12, cz + b.gallery * 0.075);
       m.visible = false;
       m.renderOrder = 3;
@@ -454,6 +610,32 @@ class FilterBay {
     const u = this.wmat.uniforms;
     u.uTurb.value = this.turb;
     u.uChurn.value = churn;
+    u.uDepth.value = this.level - (SAND_TOP + this.expand);
+    this.troughMat.uniforms.uTurb.value = Math.max(0.5, this.turb);
+    // inlet weirs: open while filtering and in the refill, shut for the drain-down, air scour and water wash. The head over
+    // each notch goes with its share of the flow (Q = 1.38 h^2.5); the jets fall onto the filter's own water level.
+    const inletOpen = this.state === 'filtering' || this.state === 'refill';
+    const qNotch = (this.state === 'refill' ? Q_DESIGN : this.q) / 3600 / this.inlets.length;
+    const hNow = inletOpen ? vNotchHead(qNotch) : 0;
+    this.jets.visible = hNow > 0.01;
+    this.jetMat.uniforms.uHeadK.value = hNow / this.inletH;
+    this.jetMat.uniforms.uBottom.value = this.level;
+    this.jetMat.uniforms.uTurb.value = Math.min(0.3, this.turb);
+    const imp = u.uImp.value as THREE.Vector4[];
+    this.inlets.forEach((n, i) => {
+      if (i > 1) return;
+      if (!this.jets.visible) {
+        imp[i].set(0, 0, 0, 0);
+        return;
+      }
+      // where the jet lands (as the jet shader works it out)
+      const D = Math.max(0.004, n.y + 0.45 * hNow - this.level);
+      const off = 0.7 * Math.sqrt(2 * 9.81 * hNow) * Math.sqrt((2 * D) / 9.81) * 1.08;
+      imp[i].set(n.x + n.nx * off, n.z + n.nz * off, Math.min(1, hNow / this.inletH), 0.3 + 0.12 * D);
+    });
+    // caustics on the bed: under clear water, fading with the depth; none when the water is cloudy or the bed is bare
+    const depth = this.level - SAND_TOP;
+    this.sandMat.userData.uCaust.value = depth > 0.05 ? Math.max(0, 1 - this.turb * 4) * Math.exp(-0.45 * depth) * Math.min(1, depth / 0.3) : 0;
     for (const m of this.troughWater) m.visible = this.state === 'water wash' && this.level >= TROUGH_LIP;
     this.sandMat.userData.uExpand.value = this.expand;
     this.sandMat.userData.uFluid.value = this.state === 'water wash' ? this.expand / EXPAND : churn * 0.5;

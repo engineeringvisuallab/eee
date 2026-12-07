@@ -47,7 +47,7 @@ export const GRATINGS: Rect[] = build();
 /** Water in the channels under the gratings (model x0, z0, x1, z1, level), so the gratings show moving water, not a void. */
 export const UNDER_WATER: [number, number, number, number, number][] = (() => {
   const w: [number, number, number, number, number][] = [
-    [X0 + 0.2, Z0 + 0.1, X0 + 19.0, Z0 + 1.3, 6.3], // channel under the filter walkway
+    [X0 + 0.2, Z0 + 0.1, X0 + 19.0, Z0 + 1.3, 6.55], // distribution channel under the filter walkway: over the inlet V-notches (bottom +6.34)
     [20.5, Z0 + 0.1, 32.0, Z0 + 0.95, 6.6], // under the sedimentation outer walkway
     [32.1, -29.5, 33.75, -3.25, 6.8], // floc -> sedimentation channel
   ];

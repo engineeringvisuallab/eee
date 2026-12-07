@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { vNotchHead, type Notch } from './WtpWeirs';
 
 /**
  * Plate settlers and V-notch launders of the sedimentation basins (KWSP2-AWTP-SED-C-01 plan p91, SED-C-02 section 1-1 p92).
@@ -24,8 +25,9 @@ export const NOTCH_BOTTOM = 6.95;
 export const NOTCH_TOP = 7.03;
 export const LAUNDER_WATER = 6.8;
 export const LAUNDER_FLOOR = 6.55;
-/** collection channel water (the 1200 channels in the middle), lower than the launders */
-export const COLLECT_DROP = 0.4;
+/** collection channel water (the 1200 channels in the middle), lower than the launders: the launders spill into it freely,
+ * and it stands higher than the filter inlet channel it feeds (+6.66 > +6.60 > distribution channel +6.55, see WtpFlow) */
+export const COLLECT_DROP = 0.3;
 
 /** Basin z ranges and which end is the collection channel (the side towards z -16.4). */
 export interface SedBasin {
@@ -70,7 +72,6 @@ export function buildSettlers(basins: SedBasin[]): THREE.Group {
     steel.push(b);
   };
   const notch: number[] = [];
-  const falls: number[] = [];
   for (const b of basins) {
     for (const [cx, w] of LAUNDERS) {
       const za = b.z0 + 0.05;
@@ -84,11 +85,6 @@ export function buildSettlers(basins: SedBasin[]): THREE.Group {
           const zm = z + PITCH / 2;
           notch.push(x, NOTCH_BOTTOM, z, x, NOTCH_TOP, z, x, NOTCH_BOTTOM, zm);
           notch.push(x, NOTCH_BOTTOM, zm, x, NOTCH_TOP, z + PITCH, x, NOTCH_BOTTOM, z + PITCH);
-          // a thin sheet of water pouring through the notch into the launder
-          const xi = x - s * (WALL / 2 + 0.012);
-          const xo = x - s * (WALL / 2 + 0.05);
-          falls.push(xi, NOTCH_BOTTOM + 0.01, zm - 0.015, xi, NOTCH_BOTTOM + 0.01, zm + 0.015, xo, LAUNDER_WATER, zm + 0.02);
-          falls.push(xi, NOTCH_BOTTOM + 0.01, zm - 0.015, xo, LAUNDER_WATER, zm + 0.02, xo, LAUNDER_WATER, zm - 0.02);
         }
       }
       // closed at the outer end
@@ -105,10 +101,36 @@ export function buildSettlers(basins: SedBasin[]): THREE.Group {
   }), false)!;
   const lm = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.6, roughness: 0.45, side: THREE.DoubleSide });
   g.add(new THREE.Mesh(sm, lm), new THREE.Mesh(ng, lm));
-  const fg = new THREE.BufferGeometry();
-  fg.setAttribute('position', new THREE.Float32BufferAttribute(falls, 3));
-  const fm = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xdfeee8, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
-  fm.renderOrder = 4;
-  g.add(fm);
+  // (the water pouring through the notches is drawn by WtpFlow, launderNotches + WtpWeirs, so it follows the plant flow)
   return g;
+}
+
+/** Basin walls the launders stand against (model x): the basin ends and the middle wall. A launder side closer than 0.12 m
+ * to one has no water in front of it, so no water pours through its notches. */
+const WALLS: [number, number][] = [[20.0, 20.47], [26.12, 26.42], [32.07, 32.5]];
+
+/**
+ * Every V-notch with water pouring through it, on both sides of every launder (the sides against a wall excepted): the notch
+ * bottom on the side plate, the water leaving towards the launder centre. `h` is the head at the design flow 1560 m3/h, the
+ * flow shared evenly over all the notches of both basins.
+ */
+export function launderNotches(basins: SedBasin[], q = 1560 / 3600): Notch[] {
+  const out: Notch[] = [];
+  for (const b of basins) {
+    for (const [cx, w] of LAUNDERS) {
+      const za = b.z0 + 0.05;
+      const zb = b.z1 - 0.05;
+      for (const s of [-1, 1]) {
+        const x = cx + s * (w / 2 + WALL / 2);
+        const face = x + s * (WALL / 2);
+        // gap from this side to the next wall the way it faces
+        const gap = (a: number, c: number) => (s > 0 ? a - face : face - c);
+        if (WALLS.some(([a, c]) => gap(a, c) > -0.05 && gap(a, c) < 0.12)) continue;
+        for (let z = za; z + PITCH <= zb + 1e-6; z += PITCH) out.push({ x: x - s * (WALL / 2), y: NOTCH_BOTTOM, z: z + PITCH / 2, nx: -s, nz: 0, h: 0 });
+      }
+    }
+  }
+  const h = vNotchHead(q / Math.max(1, out.length));
+  for (const n of out) n.h = h;
+  return out;
 }
