@@ -165,6 +165,7 @@ export class SiteAdmin {
     this.facingBrick();
     // furniture
     this.meeting(L.first);
+    this.interiors(L);
     this.scada = new ScadaScreens();
     this.scadaRoom(L.first);
     this.B.finish(this.root);
@@ -492,6 +493,84 @@ export class SiteAdmin {
     this.rect([x0, y0, x1, y1], lv + 0.72, lv + 0.76, 0x6b4428);
     this.rect([x0 + 0.3, (y0 + y1) / 2 - 0.25, x1 - 0.3, (y0 + y1) / 2 + 0.25], lv, lv + 0.72, 0x5a3820);
     for (const [x, y] of m.chairs) this.chair(x, y, lv, 0x2b2f36);
+  }
+
+  // ------------------------------------------------------------------ room fit-out (plans A-01 .. A-03: the rooms they name)
+  /** Office desk (1.4 x 0.7) with its chair behind and two visitor chairs in front; `face` +1 = the user sits at +y. */
+  private desk(x: number, y: number, lv: number, face: number): void {
+    this.rect([x - 0.7, y - 0.35, x + 0.7, y + 0.35], lv + 0.72, lv + 0.76, WOOD);
+    this.rect([x - 0.65, y - 0.3, x - 0.25, y + 0.3], lv, lv + 0.72, WOOD); // drawer pedestal
+    this.rect([x + 0.6, y - 0.3, x + 0.65, y + 0.3], lv, lv + 0.72, WOOD, false);
+    this.rect([x - 0.25, y - 0.2, x + 0.25, y - 0.15], lv + 0.76, lv + 1.1, GRILL, false); // monitor
+    this.chair(x, y + face * 0.6, lv, 0x2b2f36);
+    for (const dx of [-0.35, 0.35]) this.chair(x + dx, y - face * 0.75, lv, 0x2b2f36);
+  }
+
+  /** Steel almirah (file cabinet) against a wall. */
+  private almirah(r: Rect | number[], lv: number): void {
+    this.rect(r, lv, lv + 1.95, STEEL);
+  }
+
+  private interiors(L: Record<string, number>): void {
+    const g = L.ground;
+    const BENCH = 0x2d3035; // epoxy resin bench tops
+    const CAB = 0xe4e3dc; // bench cabinets
+    // --- ground floor: laboratory (6.7 x 10.8): wall benches with base cabinets along the west and north walls, an island
+    // bench with a reagent shelf, two sinks, the fume hood in the north-east corner, lab stools
+    const bench = (r: number[]) => {
+      this.rect(r, g, g + 0.85, CAB);
+      this.rect([r[0] - 0.02, r[1] - 0.02, r[2] + 0.02, r[3] + 0.02], g + 0.85, g + 0.9, BENCH);
+    };
+    bench([0.03, 0.6, 0.78, 10.05]);
+    bench([0.78, 10.05, 4.2, 10.8]);
+    bench([2.6, 3.2, 3.9, 8.0]);
+    this.rect([3.15, 3.3, 3.35, 7.9], g + 0.9, g + 1.75, STEEL, false); // reagent shelf on the island
+    this.rect([3.0, 3.3, 3.5, 7.9], g + 1.3, g + 1.33, STEEL, false);
+    this.rect([3.0, 3.3, 3.5, 7.9], g + 1.72, g + 1.75, STEEL, false);
+    for (const y of [2.6, 8.6]) this.rect([0.15, y - 0.25, 0.6, y + 0.25], g + 0.86, g + 0.91, GRILL, false); // sinks
+    for (const y of [2.6, 8.6]) this.rect([0.12, y - 0.02, 0.16, y + 0.02], g + 0.9, g + 1.25, STEEL, false); // taps
+    this.rect([4.6, 10.0, 6.6, 10.8], g, g + 2.3, CAB); // fume hood
+    this.rect([4.65, 9.98, 6.55, 10.0], g + 0.95, g + 1.8, GRILL, false); // its sash
+    for (const y of [4.0, 5.5, 7.0]) this.chair(2.25, y, g, 0x2b2f36);
+    this.almirah([5.9, 0.1, 6.65, 0.6], g); // chemicals cupboard
+    // micro biologist / chemist room (3.5 x 3.5): bench along the east wall, a desk, a refrigerator / incubator
+    this.rect([9.65, 5.0, 10.32, 8.1], g, g + 0.85, CAB);
+    this.rect([9.63, 4.98, 10.32, 8.12], g + 0.85, g + 0.9, BENCH);
+    this.rect([9.75, 5.1, 10.25, 5.7], g + 0.9, g + 1.4, 0xf2f2ee, false); // incubator
+    this.desk(7.9, 7.0, g, -1);
+    this.rect([8.9, 7.55, 9.55, 8.2], g, g + 1.7, 0xf2f2ee); // refrigerator
+    // prayer room: prayer mats in two rows, a shelf
+    for (const y of [9.0, 10.0]) for (const x of [7.3, 8.1, 8.9, 9.7]) this.rect([x - 0.33, y - 0.55, x + 0.33, y + 0.55], g, g + 0.012, 0x2e6b3a, false);
+    this.rect([6.9, 10.4, 7.4, 10.85], g, g + 1.2, WOOD);
+    // dress rooms: lockers and a bench each
+    this.rect([7.95, 1.8, 8.5, 2.98], g, g + 1.8, STEEL);
+    this.rect([8.65, 1.8, 9.2, 2.98], g, g + 1.8, STEEL);
+    this.rect([7.0, 2.6, 7.5, 2.95], g, g + 0.45, WOOD, false);
+    this.rect([9.8, 2.6, 10.3, 2.95], g, g + 0.45, WOOD, false);
+    // office rooms in the A-B / 1-3 bay (ground, 1st floor officer room, 2nd floor): desk by the window, almirah, a side rack
+    for (const lv of [g, L.first, L.second]) {
+      this.desk(15.6, 3.2, lv, 1);
+      this.almirah([16.65, 4.35, 17.3, 5.08], lv);
+      this.rect([13.0, 1.55, 14.0, 1.95], lv, lv + 1.1, WOOD); // side rack
+    }
+    // --- 1st floor office room (7.58 .. 10.32 x 6.8 .. 10.88): a desk by the window and an almirah
+    this.desk(9.3, 9.4, L.first, 1);
+    this.almirah([7.7, 10.3, 8.35, 10.85], L.first);
+    // --- 2nd floor conference room (10.4 x 10.8): long table with 18 chairs, the projector screen on the north wall
+    const s2 = L.second;
+    this.rect([2.6, 3.6, 7.4, 7.2], s2 + 0.72, s2 + 0.77, WOOD);
+    this.rect([3.0, 5.15, 7.0, 5.65], s2, s2 + 0.72, 0x5a3820);
+    for (let i = 0; i < 7; i++) {
+      const x = 3.0 + i * 0.67;
+      this.chair(x, 3.15, s2, 0x2b2f36);
+      this.chair(x, 7.65, s2, 0x2b2f36);
+    }
+    for (const y of [4.6, 6.2]) {
+      this.chair(2.15, y, s2, 0x2b2f36);
+      this.chair(7.85, y, s2, 0x2b2f36);
+    }
+    this.rect([4.6, 10.74, 6.7, 10.78], s2 + 0.9, s2 + 2.4, 0xf4f4f0, false); // screen on the north wall
+    this.rect([4.6, 5.3, 5.4, 5.5], s2 + 2.85, s2 + 2.95, GRILL, false); // ceiling projector
   }
 
   private chair(x: number, y: number, lv: number, color: number): void {
