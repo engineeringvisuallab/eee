@@ -42,8 +42,8 @@ export class View2D {
     this.svg.style.cssText = 'width:100%;height:100%';
     this.bar.style.cssText = box + 'left:8px;top:8px';
     this.info.style.cssText = box + 'right:8px;top:56px;max-width:min(360px,75vw);max-height:60vh;overflow:auto;display:none';
-    this.button.style.cssText = box + 'right:8px;top:8px;z-index:1001;border:0;font-weight:700;cursor:pointer';
-    this.button.textContent = '2D';
+    this.button.style.cssText = box + 'left:50%;top:8px;transform:translateX(-50%);z-index:1001;border:2px solid #0b6ea8;font-size:17px;font-weight:700;padding:10px 22px;cursor:pointer';
+    this.button.textContent = '2D MAP';
     this.button.onclick = () => void this.toggle();
     this.root.append(this.svg, this.bar, this.info);
     container.append(this.root, this.button);
@@ -63,7 +63,7 @@ export class View2D {
   async toggle(): Promise<void> {
     const { renderer, scene } = this.host;
     this.active = !this.active;
-    this.button.textContent = this.active ? '3D' : '2D';
+    this.button.textContent = this.active ? '3D VIEW' : '2D MAP';
     this.root.style.display = this.active ? 'block' : 'none';
     renderer.shadowMap.autoUpdate = !this.active;
     if (!this.active) {
