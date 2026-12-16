@@ -29,6 +29,8 @@ export class View2D {
   private hidden: THREE.Object3D[] = [];
   private features: Feature[] | null = null;
   private selected: Feature | null = null;
+  private target: Pt | null = null; // last clicked spot: the 3D view opens there
+  private pin = document.createElementNS(NS, 'circle');
   private off = new Set<Layer>();
   private root = document.createElement('div');
   private svg = document.createElementNS(NS, 'svg');
@@ -44,7 +46,12 @@ export class View2D {
     this.info.style.cssText = box + 'right:8px;top:56px;max-width:min(360px,75vw);max-height:60vh;overflow:auto;display:none';
     this.button.style.cssText = box + 'left:50%;top:8px;transform:translateX(-50%);z-index:1001;border:2px solid #0b6ea8;font-size:17px;font-weight:700;padding:10px 22px;cursor:pointer';
     this.button.textContent = '2D MAP';
-    this.button.onclick = () => void this.toggle();
+    this.button.onclick = () => {
+      const t = this.active ? this.target : null;
+      void this.toggle();
+      if (t) this.host.goTo(t[0], t[1]);
+    };
+    for (const [a, v] of [['r', '9'], ['fill', 'none'], ['stroke', '#fff'], ['stroke-width', '4'], ['pointer-events', 'none']]) this.pin.setAttribute(a, v);
     this.root.append(this.svg, this.bar, this.info);
     container.append(this.root, this.button);
     for (const layer of Object.keys(COLOR) as Layer[]) {
@@ -81,6 +88,7 @@ export class View2D {
     this.cz = f.z;
     this.k = Math.min(innerWidth, innerHeight) / 500;
     this.dirty = true;
+    this.target = null;
     if (!this.features) {
       try { this.features = await loadFeatures(); this.dirty = true; }
       catch (err) { console.error(err); this.show(null, 'Network data could not be loaded'); }
@@ -102,6 +110,7 @@ export class View2D {
     this.cam.updateProjectionMatrix();
     this.host.renderer.render(this.host.scene, this.cam);
     this.drawFeatures();
+    this.drawPin();
   }
 
   private screen([x, z]: Pt): string {
@@ -127,6 +136,15 @@ export class View2D {
         el.setAttribute('cx', x); el.setAttribute('cy', y); el.setAttribute('r', '6');
       } else el.setAttribute('points', f.pts.map((p) => this.screen(p)).join(' '));
     }
+  }
+
+  private drawPin(): void {
+    this.pin.style.display = this.target ? '' : 'none';
+    if (!this.target) return;
+    const [x, y] = this.screen(this.target).split(',');
+    this.pin.setAttribute('cx', x);
+    this.pin.setAttribute('cy', y);
+    this.svg.append(this.pin); // on top
   }
 
   private show(f: Feature | null, message = ''): void {
@@ -174,7 +192,10 @@ export class View2D {
         this.dirty = true;
       }
     };
-    this.svg.onpointerup = (e) => { down.delete(e.pointerId); if (!down.size && moved < 6) this.show(hit); };
+    this.svg.onpointerup = (e) => { down.delete(e.pointerId); if (down.size || moved >= 6) return;
+      this.target = [this.cx + (e.clientX - innerWidth / 2) / this.k, this.cz + (e.clientY - innerHeight / 2) / this.k];
+      this.show(hit);
+    };
     this.svg.onpointercancel = (e) => { down.delete(e.pointerId); };
     this.root.onwheel = (e) => {
       if (this.info.contains(e.target as Node)) return;
