@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Water Network 2D</title>
+<style>
+html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:#1c2b33;background:#f4f6f5}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.p{position:fixed;background:#fff;border:1px solid #ccd5d8;border-radius:8px;padding:8px 10px;box-shadow:0 2px 8px #0002}
+#bar{top:8px;left:8px}#bar label{display:block;margin:3px 0}#info{top:8px;right:8px;max-width:min(360px,70vw);max-height:55vh;overflow:auto;display:none}
+#tbl{left:8px;right:8px;bottom:8px;max-height:35vh;overflow:auto;display:none}
+table{border-collapse:collapse}td,th{border:1px solid #dde3e5;padding:3px 7px;text-align:left;vertical-align:top}
+#tbl tr:hover{background:#eef6fb;cursor:pointer}#xy{position:fixed;right:8px;bottom:4px;font-size:11px}
+</style>
+<canvas id="c"></canvas><div class="p" id="bar"></div><div class="p" id="info"></div><div class="p" id="tbl"></div><div id="xy"></div>
+<script>
+const DB=/*DATA*/{};
+const STYLE={boundary:['#8a6d3b'],structure:['#4a6fa5'],pipe:['#d1495b'],valve:['#1b7f5c']};
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const on={},all=[];let k=1,ox=0,oy=0,sel=null;
+for(const n in STYLE){on[n]=true;for(const f of DB[n]?.features??[]){const gm=f.geometry;
+ f.layer=n;f.pts=gm.type==='Point'?[gm.coordinates]:gm.type==='LineString'?gm.coordinates:gm.coordinates[0];all.push(f)}}
+const S=p=>[(p[0]-ox)*k,(oy-p[1])*k];
+function fit(list){const p=list.flatMap(f=>f.pts),x=p.map(q=>q[0]),y=p.map(q=>q[1]);
+ const a=Math.min(...x),b=Math.max(...x),c=Math.min(...y),d=Math.max(...y);
+ k=Math.min(innerWidth/Math.max(b-a,40),innerHeight/Math.max(d-c,40))*.75;
+ ox=(a+b)/2-innerWidth/2/k;oy=(c+d)/2+innerHeight/2/k;draw()}
+function draw(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;g.setTransform(r,0,0,r,0,0);
+ for(const f of all){if(!on[f.layer])continue;const col=f===sel?'#ff9f1c':STYLE[f.layer][0],t=f.geometry.type;g.beginPath();
+  if(t==='Point'){const[x,y]=S(f.pts[0]);g.arc(x,y,f===sel?8:5,0,7);g.fillStyle=col;g.fill();continue}
+  f.pts.forEach((p,i)=>g[i?'lineTo':'moveTo'](...S(p)));
+  if(t==='Polygon'&&f.layer!=='boundary'){g.fillStyle=col+'55';g.fill()}
+  g.strokeStyle=col;g.lineWidth=f===sel?5:f.layer==='pipe'?3:1.5;g.setLineDash(f.layer==='boundary'?[8,5]:[]);g.stroke();g.setLineDash([])}
+ const m=[1,2,5,10,20,50,100,200,500,1000,2000,5000].find(v=>v*k>70)??10000,y=innerHeight-14;
+ g.fillStyle='#1c2b33';g.fillRect(12,y,m*k,3);g.fillText(m+' m',12,y-5)}
+function show(f){sel=f;const i=$('info');i.style.display=f?'block':'none';
+ if(f)i.innerHTML='<b>'+esc(f.layer)+'</b><table>'+Object.entries(f.properties).map(([a,v])=>'<tr><th>'+esc(a)+'<td>'+esc(v)).join('')+'</table>';draw()}
+function table(n){const t=$('tbl'),list=all.filter(f=>f.layer===n),cols=[...new Set(list.flatMap(f=>Object.keys(f.properties)))].filter(c=>c!=='SOURCE');
+ t.style.display='block';t.innerHTML='<button>Close</button> <b>'+esc(n)+'</b> ('+list.length+')<table><tr>'+cols.map(c=>'<th>'+esc(c)).join('')+
+ list.map(f=>'<tr class="r">'+cols.map(c=>'<td>'+esc(f.properties[c])).join('')).join('')+'</table>';
+ t.querySelector('button').onclick=()=>t.style.display='none';
+ t.querySelectorAll('tr.r').forEach((tr,i)=>tr.onclick=()=>{const f=list[i];on[n]=true;$('on_'+n).checked=true;fit([f]);k=Math.min(k,4);
+  const c=f.pts[Math.floor(f.pts.length/2)];if(f.geometry.type!=='LineString'){ox=c[0]-innerWidth/2/k;oy=c[1]+innerHeight/2/k}show(f)})}
+for(const n in STYLE){const l=document.createElement('label');l.innerHTML='<input type="checkbox" checked id="on_'+n+'"> <span style="color:'+STYLE[n][0]+'">■</span> '+n+' <button>Table</button>';
+ l.querySelector('input').onchange=e=>{on[n]=e.target.checked;draw()};l.querySelector('button').onclick=e=>{e.preventDefault();table(n)};$('bar').append(l)}
+const fb=document.createElement('button');fb.textContent='Zoom all';fb.onclick=()=>fit(all);$('bar').append(fb);
+function dist(p,f){const q=f.pts.map(S);if(q.length<2)return Math.hypot(p[0]-q[0][0],p[1]-q[0][1])-6;
+ let d=1e9,inside=false;for(let i=1;i<q.length;i++){const[a,b]=q[i-1],[c,e]=q[i],dx=c-a,dy=e-b,t=Math.max(0,Math.min(1,((p[0]-a)*dx+(p[1]-b)*dy)/(dx*dx+dy*dy||1)));
+  d=Math.min(d,Math.hypot(p[0]-a-t*dx,p[1]-b-t*dy));if((b>p[1])!==(e>p[1])&&p[0]<a+dx*(p[1]-b)/dy)inside=!inside}
+ return f.geometry.type==='Polygon'&&f.layer!=='boundary'&&inside?Math.min(d,7):d}
+function zoom(s,x,y){const wx=ox+x/k,wy=oy-y/k;k=Math.max(.005,Math.min(80,k*s));ox=wx-x/k;oy=wy+y/k;draw()}
+const P=new Map();let moved=0;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);if(!P.size)moved=0;P.set(e.pointerId,[e.clientX,e.clientY])};
+cv.onpointermove=e=>{$('xy').textContent='UTM45N E '+(ox+e.clientX/k).toFixed(1)+'  N '+(oy-e.clientY/k).toFixed(1);
+ const a=P.get(e.pointerId);if(!a)return;const b=[e.clientX,e.clientY],o=[...P].find(([id])=>id!==e.pointerId)?.[1];P.set(e.pointerId,b);
+ moved+=Math.abs(b[0]-a[0])+Math.abs(b[1]-a[1]);
+ if(o){moved=99;zoom(Math.hypot(b[0]-o[0],b[1]-o[1])/(Math.hypot(a[0]-o[0],a[1]-o[1])||1),(b[0]+o[0])/2,(b[1]+o[1])/2)}
+ else{ox-=(b[0]-a[0])/k;oy+=(b[1]-a[1])/k;draw()}};
+cv.onpointerup=e=>{P.delete(e.pointerId);if(moved>5||P.size)return;const p=[e.clientX,e.clientY];
+ const near=all.filter(f=>on[f.layer]).map(f=>[dist(p,f),f]).filter(h=>h[0]<8).sort((a,b)=>a[0]-b[0]);show(near[0]?.[1]??null)};
+cv.onpointercancel=e=>P.delete(e.pointerId);
+cv.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2,e.clientX,e.clientY)};
+onresize=draw;fit(all);
+</script></html>
