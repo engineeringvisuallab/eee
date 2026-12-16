@@ -1,3 +1,4 @@
+import { View2D } from './View2D';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Config } from '../core/Config';
@@ -67,6 +68,7 @@ export class SiteEngine {
   private bus: Bus = new EventBus<EngineEvents>();
   private time = new Time();
   private loop: GameLoop;
+  private view2d?: View2D;
   private input: InputManager;
   private cams: CameraController;
   private orbit: OrbitCamera;
@@ -576,6 +578,19 @@ export class SiteEngine {
   }
 
   start(): void {
+    this.view2d = new View2D(this.renderer.domElement.parentElement ?? document.body, {
+      renderer: this.renderer,
+      scene: this.scene,
+      origin: () => this.origin.origin,
+      focus: () => (this.cams.isFreeFly ? this.origin.toWorld(this.camera.position, new THREE.Vector3()) : this.driving ? this.jeep.getWorldPosition(new THREE.Vector3()) : this.player.getWorldPosition(new THREE.Vector3())),
+      goTo: (x, z) => {
+        if (this.driving) { this.hud.toast('Get out of the Jeep first (F)', 2500); return; }
+        if (!this.cams.isFreeFly) this.toggleFreeFly();
+        this.origin.toLocal(new THREE.Vector3(x, this.terrain.heightAt(x, z) + 45, z + 60), this.camera.position);
+        this.cams.freeFly.yaw = 0;
+        this.cams.freeFly.pitch = (-35 * Math.PI) / 180;
+      },
+    });
     // ?cam=x,y,z,yawDeg,pitchDeg : open in the free camera at that spot (local metres), handy for sharing a view
     const cam = new URLSearchParams(location.search).get('cam');
     if (cam) {
@@ -593,6 +608,7 @@ export class SiteEngine {
   }
 
   private fixedUpdate = (dt: number): void => {
+    if (this.view2d?.active) return;
     this.player.fixedUpdate(dt);
     if (this.driving) {
       const k = (c: string) => this.input.isDown(c);
@@ -618,6 +634,7 @@ export class SiteEngine {
   };
 
   private render = (dt: number, alpha: number): void => {
+    if (this.view2d?.active) { this.view2d.render(); return; }
     const inp = this.input;
     if (inp.touchEnabled) inp.setTouchMode(this.cams.isFreeFly ? 'fly' : this.driving ? 'car' : 'foot', {});
     // F / Enter: get in / out of the Jeep
