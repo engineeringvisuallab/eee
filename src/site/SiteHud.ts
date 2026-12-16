@@ -55,12 +55,13 @@ export class SiteHud {
     ].join('<br>');
     this.mapBox = div('sh-map');
     this.map = document.createElement('canvas');
-    const w = Math.min(300, Math.round(window.innerWidth * 0.28));
+    // square mini map: the full north-south extent, scrolled east-west with the player
+    const w = Math.min(160, Math.round(window.innerWidth * 0.3));
     this.map.width = w;
-    this.map.height = Math.round((w * (terrain.z1 - terrain.z0)) / (terrain.x1 - terrain.x0));
+    this.map.height = w;
     this.mapBox.appendChild(this.map);
     this.ctx = this.map.getContext('2d')!;
-    this.base = drawBaseMap(terrain, mapData, this.map.width * 2, this.map.height * 2);
+    this.base = drawBaseMap(terrain, mapData, Math.round((w * (terrain.x1 - terrain.x0)) / (terrain.z1 - terrain.z0)) * 2, w * 2);
     this.toastEl = div('sh-toast');
     this.prompt = div('sh-prompt');
     this.prompt.style.display = 'none';
@@ -113,9 +114,12 @@ export class SiteHud {
     const c = this.ctx;
     const W = this.map.width;
     const H = this.map.height;
-    const px = (x: number) => ((x - t.x0) / (t.x1 - t.x0)) * W;
+    const full = this.base.width / 2;
+    const at = (x: number) => ((x - t.x0) / (t.x1 - t.x0)) * full;
+    const off = Math.min(Math.max(at(focus.x) - W / 2, 0), full - W);
+    const px = (x: number) => at(x) - off;
     const pz = (z: number) => ((z - t.z0) / (t.z1 - t.z0)) * H;
-    c.drawImage(this.base, 0, 0, W, H);
+    c.drawImage(this.base, -off, 0, full, H);
     c.font = '13px sans-serif';
     c.fillText('🚙', px(jeep.x) - 8, pz(jeep.z) + 5);
     const x = px(focus.x);
