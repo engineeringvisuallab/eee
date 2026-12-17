@@ -20,7 +20,7 @@ const CSS = `
 .sp-gear{position:absolute;right:14px;top:222px;z-index:30;width:36px;height:36px;border-radius:10px;border:1px solid #47606e;
 background:rgba(8,16,22,.72);color:#dfeaf0;font-size:19px;cursor:pointer;line-height:34px;text-align:center;padding:0}
 .sp-gear:hover{background:rgba(30,50,62,.9)}
-.sp-wrap{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
+.sp-wrap{position:absolute;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
 .stp{width:min(560px,94vw);max-height:88vh;overflow:auto;padding:16px 20px 14px;border-radius:14px;background:rgba(12,22,30,.95);
 color:#e6eef2;font:14px system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 .stp h2{margin:0 0 6px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
