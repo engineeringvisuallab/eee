@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { siteFetch } from './siteFetch';
 import { netFetch } from './netFetch';
-import { MapTiles, type Georef } from './MapTiles';
+import { MapTiles, TILE_CREDIT, type Georef } from './MapTiles';
 
 /** Flat top view of the running 3D scene (orthographic), with the network drawn over it and an attribute table on click. */
 type Pt = [number, number]; // local x (east), z (south)
@@ -41,7 +41,8 @@ export class View2D {
   private netSel: { layer: NetLayer; f: NetFeature } | null = null;
   private netState = '';
   private tiles?: MapTiles;
-  private street = true; // OpenStreetMap under the network; off: the game ground
+  private bg: 'street' | 'satellite' | 'plain' = 'street'; // satellite: no game terrain at all, only the imagery
+  private gameOnly: HTMLInputElement[] = []; // Roads / Water bodies are game terrain: disabled on satellite
   private credit = document.createElement('a');
   private canvas = document.createElement('canvas');
   private ground = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5c6b52, fog: false }));
@@ -91,17 +92,21 @@ export class View2D {
         if (o) o.visible = (e.target as HTMLInputElement).checked;
         this.dirty = true;
       };
+      this.gameOnly.push(l.querySelector('input')!);
       this.bar.append(l);
     }
-    for (const [on, label] of [[true, 'Street map'], [false, 'Plain']] as const) {
+    for (const [id, label] of [['satellite', 'Satellite'], ['plain', 'Plain'], ['street', 'Street map']] as const) {
       const l = document.createElement('label');
       l.style.marginRight = '10px';
-      l.innerHTML = `<input type="radio" name="v2d-bg"${on ? ' checked' : ''}> ${label}`;
-      l.querySelector('input')!.onchange = () => { this.street = on; this.dirty = true; };
+      l.innerHTML = `<input type="radio" name="v2d-bg"${id === this.bg ? ' checked' : ''}> ${label}`;
+      l.querySelector('input')!.onchange = () => {
+        this.bg = id;
+        for (const c of this.gameOnly) c.disabled = id === 'satellite';
+        this.root.style.background = id === 'satellite' ? '#0d1b24' : ''; // hides the 3D canvas underneath
+        this.dirty = true;
+      };
       this.bar.prepend(l);
     }
-    this.credit.textContent = '© OpenStreetMap contributors';
-    this.credit.href = 'https://www.openstreetmap.org/copyright';
     this.credit.target = '_blank';
     this.credit.rel = 'noopener';
     this.credit.style.cssText = 'position:absolute;right:4px;bottom:2px;background:#fffc;color:#123;font:11px system-ui;padding:1px 5px';
@@ -158,7 +163,7 @@ export class View2D {
     this.cam.up.set(0, 0, -1);
     this.cam.lookAt(this.cx - o.x, 0, this.cz - o.z);
     this.cam.updateProjectionMatrix();
-    this.host.renderer.render(this.host.scene, this.cam);
+    if (this.bg !== 'satellite') this.host.renderer.render(this.host.scene, this.cam); // satellite: game terrain is not drawn at all
     this.drawFeatures();
     this.drawNetwork();
     this.drawPin();
@@ -263,8 +268,10 @@ export class View2D {
     this.canvas.width = innerWidth * r;
     this.canvas.height = innerHeight * r;
     g.setTransform(r, 0, 0, r, 0, 0);
-    this.credit.style.display = this.street ? '' : 'none';
-    if (this.street) this.tiles?.draw(g, this.cx, this.cz, this.k, r);
+    const credit = this.bg === 'plain' ? null : TILE_CREDIT[this.bg];
+    this.credit.style.display = credit ? '' : 'none';
+    if (credit) { this.credit.textContent = credit.text; this.credit.href = credit.href; }
+    if (this.bg !== 'plain') this.tiles?.draw(g, this.cx, this.cz, this.k, r, this.bg);
     const hw = innerWidth / 2 / this.k, hh = innerHeight / 2 / this.k;
     const sx = (x: number) => (x - this.cx) * this.k + innerWidth / 2;
     const sy = (z: number) => (z - this.cz) * this.k + innerHeight / 2;
@@ -284,7 +291,7 @@ export class View2D {
         if (b[2] < this.cx - hw || b[0] > this.cx + hw || b[3] < this.cz - hh || b[1] > this.cz + hh) continue;
         stroke(layer, f);
       }
-      g.strokeStyle = g.fillStyle = this.street && layer.id === 'zone' ? '#555' : layer.color; // white would not show on the map
+      g.strokeStyle = g.fillStyle = this.bg === 'street' && layer.id === 'zone' ? '#555' : layer.color; // white would not show on the map
       g.lineWidth = layer.id.startsWith('main') ? 3.5 : layer.id === 'zone' ? 2 : 1.6;
       if (point) g.fill(); else g.stroke();
     }

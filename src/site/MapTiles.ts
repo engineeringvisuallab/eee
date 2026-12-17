@@ -1,4 +1,4 @@
-/** OpenStreetMap tiles drawn under the 2D network. The game's ground frame is a scaled, rotated UTM 45N. */
+/** OpenStreetMap or satellite tiles drawn under the 2D network. The game's ground frame is a scaled, rotated UTM 45N. */
 export interface Georef { G1: [number, number]; P1: [number, number]; scale: number; rotRad: number; imgW: number; imgH: number }
 
 const A = 6378137, F = 1 / 298.257223563, E2 = F * (2 - F), EP = E2 / (1 - E2), K0 = 0.9996, LON0 = 87, D = Math.PI / 180;
@@ -36,27 +36,39 @@ export function localToUtm(g: Georef, x: number, z: number): [number, number] {
   return [g.G1[0] + g.scale * (c * ux - s * uy), g.G1[1] + g.scale * (s * ux + c * uy)];
 }
 
+export type TileSource = 'street' | 'satellite';
+
+/** Satellite: Esri World Imagery, free to use with the credit below, no key. Tile URL order is z/y/x. */
+const SOURCE: Record<TileSource, { url: (z: number, x: number, y: number) => string; maxZoom: number }> = {
+  street: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZoom: 19 },
+  satellite: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, maxZoom: 18 },
+};
+export const TILE_CREDIT: Record<TileSource, { text: string; href: string }> = {
+  street: { text: '© OpenStreetMap contributors', href: 'https://www.openstreetmap.org/copyright' },
+  satellite: { text: 'Esri, Maxar, Earthstar Geographics, and the GIS User Community', href: 'https://www.esri.com/en-us/legal/terms/full-master-agreement' },
+};
+
 export class MapTiles {
   private cache = new Map<string, HTMLImageElement>();
 
   constructor(private georef: Georef, private loaded: () => void) {}
 
-  private image(z: number, x: number, y: number): HTMLImageElement {
-    const key = `${z}/${x}/${y}`;
+  private image(src: TileSource, z: number, x: number, y: number): HTMLImageElement {
+    const key = `${src}/${z}/${x}/${y}`;
     let img = this.cache.get(key);
     if (!img) {
       img = new Image();
       img.onload = () => this.loaded();
-      img.src = `https://tile.openstreetmap.org/${key}.png`;
+      img.src = SOURCE[src].url(z, x, y);
       this.cache.set(key, img);
-      if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value!);
+      if (this.cache.size > 400) this.cache.delete(this.cache.keys().next().value!);
     }
     return img;
   }
 
   /** `cx`, `cz`: local point at the screen centre; `k`: screen px per metre. */
-  draw(g: CanvasRenderingContext2D, cx: number, cz: number, k: number, ratio: number): void {
-    const zoom = Math.max(5, Math.min(19, Math.round(Math.log2(156543 * Math.cos(22.85 * D) * k))));
+  draw(g: CanvasRenderingContext2D, cx: number, cz: number, k: number, ratio: number, src: TileSource = 'street'): void {
+    const zoom = Math.max(5, Math.min(SOURCE[src].maxZoom, Math.round(Math.log2(156543 * Math.cos(22.85 * D) * k))));
     const count = 2 ** zoom;
     const tx = (lon: number) => ((lon + 180) / 360) * count;
     const ty = (lat: number) => ((1 - Math.asinh(Math.tan(lat * D)) / Math.PI) / 2) * count;
@@ -73,7 +85,7 @@ export class MapTiles {
     };
     for (let i = Math.floor(Math.min(...xs)); i <= Math.max(...xs); i++) {
       for (let j = Math.floor(Math.min(...ys)); j <= Math.max(...ys); j++) {
-        const img = this.image(zoom, i, j);
+        const img = this.image(src, zoom, i, j);
         if (!img.complete || !img.naturalWidth) continue;
         const [x0, y0] = screen(i, j), [x1, y1] = screen(i + 1, j), [x2, y2] = screen(i, j + 1);
         g.setTransform(((x1 - x0) / 256) * ratio, ((y1 - y0) / 256) * ratio, ((x2 - x0) / 256) * ratio, ((y2 - y0) / 256) * ratio, x0 * ratio, y0 * ratio);
