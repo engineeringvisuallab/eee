@@ -11,6 +11,7 @@ const NEAR = 3500; // m, how far they are drawn in 3D
 export class LandLayer {
   private roads = new THREE.Group();
   private water = new THREE.Group();
+  private roadMat = new THREE.MeshBasicMaterial({ color: 0x77787a, side: THREE.DoubleSide });
 
   static async load(scene: THREE.Scene, terrain: SiteTerrain, origin: THREE.Vector3): Promise<LandLayer> {
     return new LandLayer(await netFetch<Land>('land.bin'), scene, terrain, origin);
@@ -53,7 +54,7 @@ export class LandLayer {
       for (const [i, j, k] of faces) b.index.push(first + i, first + j, first + k);
     }
     const mat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
-    const mats: Record<string, THREE.Material> = { road: mat(0x77787a), rail: mat(0x3d332c), water: mat(0x3f7fa8) };
+    const mats: Record<string, THREE.Material> = { road: this.roadMat, rail: mat(0x3d332c), water: mat(0x3f7fa8) };
     for (const [key, b] of tiles) {
       const kind = key.split(',')[0];
       const g = new THREE.BufferGeometry();
@@ -69,6 +70,7 @@ export class LandLayer {
 
   /** `at`: the world point looked from, or null to draw everything (the 2D map). */
   update(at: { x: number; z: number } | null): void {
+    this.roadMat.color.setHex(at ? 0x77787a : 0xf2efe6); // light on the 2D map, so the streets stand out
     for (const group of [this.roads, this.water]) {
       group.position.set(-this.origin.x, 0, -this.origin.z);
       for (const m of group.children as THREE.Mesh[]) {
