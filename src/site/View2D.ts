@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { siteFetch } from './siteFetch';
 import { netFetch } from './netFetch';
+import { MapTiles, type Georef } from './MapTiles';
 
 /** Flat top view of the running 3D scene (orthographic), with the network drawn over it and an attribute table on click. */
 type Pt = [number, number]; // local x (east), z (south)
@@ -39,6 +40,9 @@ export class View2D {
   private netOff = new Set<string>();
   private netSel: { layer: NetLayer; f: NetFeature } | null = null;
   private netState = '';
+  private tiles?: MapTiles;
+  private street = true; // OpenStreetMap under the network; off: the game ground
+  private credit = document.createElement('a');
   private canvas = document.createElement('canvas');
   private ground = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5c6b52, fog: false }));
   private root = document.createElement('div');
@@ -89,6 +93,23 @@ export class View2D {
       };
       this.bar.append(l);
     }
+    for (const [on, label] of [[true, 'Street map'], [false, 'Plain']] as const) {
+      const l = document.createElement('label');
+      l.style.marginRight = '10px';
+      l.innerHTML = `<input type="radio" name="v2d-bg"${on ? ' checked' : ''}> ${label}`;
+      l.querySelector('input')!.onchange = () => { this.street = on; this.dirty = true; };
+      this.bar.prepend(l);
+    }
+    this.credit.textContent = '© OpenStreetMap contributors';
+    this.credit.href = 'https://www.openstreetmap.org/copyright';
+    this.credit.target = '_blank';
+    this.credit.rel = 'noopener';
+    this.credit.style.cssText = 'position:absolute;right:4px;bottom:2px;background:#fffc;color:#123;font:11px system-ui;padding:1px 5px';
+    this.root.append(this.credit);
+    void siteFetch('terrain.json').then((r) => r.json()).then((t: { georef: Georef }) => {
+      this.tiles = new MapTiles(t.georef, () => { this.dirty = true; });
+      this.dirty = true;
+    }).catch((err) => console.error(err));
     this.controls();
   }
 
@@ -242,6 +263,8 @@ export class View2D {
     this.canvas.width = innerWidth * r;
     this.canvas.height = innerHeight * r;
     g.setTransform(r, 0, 0, r, 0, 0);
+    this.credit.style.display = this.street ? '' : 'none';
+    if (this.street) this.tiles?.draw(g, this.cx, this.cz, this.k, r);
     const hw = innerWidth / 2 / this.k, hh = innerHeight / 2 / this.k;
     const sx = (x: number) => (x - this.cx) * this.k + innerWidth / 2;
     const sy = (z: number) => (z - this.cz) * this.k + innerHeight / 2;
@@ -261,7 +284,7 @@ export class View2D {
         if (b[2] < this.cx - hw || b[0] > this.cx + hw || b[3] < this.cz - hh || b[1] > this.cz + hh) continue;
         stroke(layer, f);
       }
-      g.strokeStyle = g.fillStyle = layer.color;
+      g.strokeStyle = g.fillStyle = this.street && layer.id === 'zone' ? '#555' : layer.color; // white would not show on the map
       g.lineWidth = layer.id.startsWith('main') ? 3.5 : layer.id === 'zone' ? 2 : 1.6;
       if (point) g.fill(); else g.stroke();
     }
