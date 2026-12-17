@@ -78,6 +78,17 @@ export class View2D {
       };
       this.bar.append(l);
     }
+    for (const [name, label] of [['land-roads', 'Roads'], ['land-water', 'Water bodies']]) {
+      const l = document.createElement('label');
+      l.style.display = 'block';
+      l.innerHTML = `<input type="checkbox" checked> ${label}`;
+      l.querySelector('input')!.onchange = (e) => {
+        const o = host.scene.getObjectByName(name);
+        if (o) o.visible = (e.target as HTMLInputElement).checked;
+        this.dirty = true;
+      };
+      this.bar.append(l);
+    }
     this.controls();
   }
 
