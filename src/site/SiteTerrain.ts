@@ -92,13 +92,19 @@ export class SiteTerrain {
    * Ground height for physics and placing things: inside a dug hole (a buried tank, channel, pit) the dug level, elsewhere the
    * ground surface. The drawn ground uses surfaceAt() and is cut away over the holes by the terrain shader.
    */
+  /** Ground beyond this rectangle (FarTerrain, the rest of the DEM). */
+  outer?: (x: number, z: number) => number;
+  private beyond(x: number, z: number): boolean { return x < this.x0 || x > this.x1 || z < this.z0 || z > this.z1; }
+
   heightAt(x: number, z: number): number {
+    if (this.outer && this.beyond(x, z)) return this.outer(x, z);
     if (this.holes.length && this.inHole(x, z)) return this.interp(this.collHeights, x, z);
     return this.interp(this.heights, x, z);
   }
 
   /** The drawn ground surface (no holes). */
   surfaceAt(x: number, z: number): number {
+    if (this.outer && this.beyond(x, z)) return this.outer(x, z);
     return this.interp(this.heights, x, z);
   }
 
@@ -178,6 +184,7 @@ export class SiteTerrain {
 
   /** River mask (0..1, bilinear). */
   riverAt(x: number, z: number): number {
+    if (this.outer && this.beyond(x, z)) return 0;
     const m = this.meta;
     const fx = Math.max(0, Math.min(m.nx - 1.0001, (x - m.x0) / m.step));
     const fz = Math.max(0, Math.min(m.nz - 1.0001, (z - m.z0) / m.step));

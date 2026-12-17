@@ -13,4 +13,5 @@ for (const name of fs.readdirSync(SRC)) {
   fs.writeFileSync(`${DST}/${name}.enc`, await encrypt(key, data));
   n++;
 }
+if (fs.existsSync('secret/net')) for (const name of fs.readdirSync('secret/net')) { fs.writeFileSync(`${DST}/${name}.enc`, await encrypt(key, fs.readFileSync(`secret/net/${name}`))); n++; }
 console.log(`encrypted ${n} files into ${DST}`);

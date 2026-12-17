@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { siteFetch } from './siteFetch';
+import { netFetch } from './netFetch';
 
 /** Flat top view of the running 3D scene (orthographic), with the network drawn over it and an attribute table on click. */
 type Pt = [number, number]; // local x (east), z (south)
 type Layer = 'boundary' | 'structure' | 'pipe' | 'valve';
 interface Feature { layer: Layer; pts: Pt[]; attr: Record<string, unknown>; el?: SVGElement }
+interface NetFeature { k: 'point' | 'line' | 'poly'; p: Pt[]; a: Record<string, unknown>; box: number[] }
+interface NetLayer { id: string; label: string; color: string; features: NetFeature[] }
 const COLOR: Record<Layer, string> = { boundary: '#ffd166', structure: '#4cc9f0', pipe: '#ff4d6d', valve: '#80ed99' };
 const NS = 'http://www.w3.org/2000/svg';
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -32,6 +35,12 @@ export class View2D {
   private target: Pt | null = null; // last clicked spot: the 3D view opens there
   private pin = document.createElementNS(NS, 'circle');
   private off = new Set<Layer>();
+  private net: NetLayer[] = [];
+  private netOff = new Set<string>();
+  private netSel: { layer: NetLayer; f: NetFeature } | null = null;
+  private netState = '';
+  private canvas = document.createElement('canvas');
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5c6b52, fog: false }));
   private root = document.createElement('div');
   private svg = document.createElementNS(NS, 'svg');
   private info = document.createElement('div');
@@ -52,7 +61,12 @@ export class View2D {
       if (t) this.host.goTo(t[0], t[1]);
     };
     for (const [a, v] of [['r', '9'], ['fill', 'none'], ['stroke', '#fff'], ['stroke-width', '4'], ['pointer-events', 'none']]) this.pin.setAttribute(a, v);
-    this.root.append(this.svg, this.bar, this.info);
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    this.svg.style.position = 'absolute';
+    this.ground.position.y = -30;
+    this.bar.style.maxHeight = '75vh';
+    this.bar.style.overflow = 'auto';
+    this.root.append(this.canvas, this.svg, this.bar, this.info);
     container.append(this.root, this.button);
     for (const layer of Object.keys(COLOR) as Layer[]) {
       const l = document.createElement('label');
@@ -75,18 +89,22 @@ export class View2D {
     renderer.shadowMap.autoUpdate = !this.active;
     if (!this.active) {
       scene.fog = this.fog;
+      scene.remove(this.ground);
       for (const o of this.hidden) o.visible = true;
       return;
     }
     document.exitPointerLock?.();
     this.fog = scene.fog;
     scene.fog = null;
+    scene.add(this.ground);
     this.hidden = [];
     scene.traverse((o) => { if (o.name.startsWith('trees-') && o.visible) { o.visible = false; this.hidden.push(o); } });
     const f = this.host.focus();
     this.cx = f.x;
     this.cz = f.z;
     this.k = Math.min(innerWidth, innerHeight) / 500;
+    this.netSel = null;
+    if (!this.netState) void this.loadNetwork();
     this.dirty = true;
     this.target = null;
     if (!this.features) {
@@ -110,6 +128,7 @@ export class View2D {
     this.cam.updateProjectionMatrix();
     this.host.renderer.render(this.host.scene, this.cam);
     this.drawFeatures();
+    this.drawNetwork();
     this.drawPin();
   }
 
@@ -125,7 +144,7 @@ export class View2D {
         this.svg.append(f.el);
       }
       const el = f.el, color = f === this.selected ? '#ff9f1c' : COLOR[f.layer];
-      el.style.display = this.off.has(f.layer) ? 'none' : '';
+      el.style.display = this.off.has(f.layer) || (f.layer === 'valve' && this.k < 0.25) ? 'none' : '';
       el.style.cursor = 'pointer';
       el.setAttribute('stroke', color);
       el.setAttribute('stroke-width', f === this.selected ? '6' : f.layer === 'pipe' ? '4' : '2');
@@ -148,6 +167,7 @@ export class View2D {
   }
 
   private show(f: Feature | null, message = ''): void {
+    this.netSel = null;
     this.selected = f;
     this.dirty = true;
     this.info.style.display = f || message ? 'block' : 'none';
@@ -160,13 +180,122 @@ export class View2D {
     };
   }
 
+  private async loadNetwork(): Promise<void> {
+    this.netState = 'loading';
+    const note = document.createElement('div');
+    note.textContent = 'Loading network…';
+    this.bar.append(note);
+    try {
+      this.net = (await netFetch<{ layers: NetLayer[] }>('network.bin')).layers;
+    } catch (err) {
+      console.error(err);
+      note.textContent = 'Network data missing (run encrypt_network.bat)';
+      this.netState = '';
+      setTimeout(() => note.remove(), 6000);
+      return;
+    }
+    note.remove();
+    this.netState = 'ready';
+    for (const layer of this.net) {
+      for (const f of layer.features) {
+        const xs = f.p.map((q) => q[0]), zs = f.p.map((q) => q[1]);
+        f.box = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+      }
+      const l = document.createElement('label');
+      l.style.display = 'block';
+      l.innerHTML = `<input type="checkbox" checked> <span style="color:${layer.color === '#ffffff' ? '#777' : layer.color}">■</span> ${esc(layer.label)} (${layer.features.length})`;
+      l.querySelector('input')!.onchange = (e) => {
+        if ((e.target as HTMLInputElement).checked) this.netOff.delete(layer.id); else this.netOff.add(layer.id);
+        this.dirty = true;
+      };
+      this.bar.append(l);
+    }
+    const all = document.createElement('button');
+    all.textContent = 'Show whole network';
+    all.onclick = () => {
+      const boxes = this.net.flatMap((l) => l.features.map((f) => f.box));
+      const min = (i: number) => boxes.reduce((m, b) => Math.min(m, b[i]), Infinity);
+      const max = (i: number) => boxes.reduce((m, b) => Math.max(m, b[i]), -Infinity);
+      this.cx = (min(0) + max(2)) / 2;
+      this.cz = (min(1) + max(3)) / 2;
+      this.k = Math.min(innerWidth / (max(2) - min(0)), innerHeight / (max(3) - min(1))) * 0.9;
+      this.dirty = true;
+    };
+    this.bar.append(all);
+    this.dirty = true;
+  }
+
+  private drawNetwork(): void {
+    const g = this.canvas.getContext('2d')!;
+    const r = devicePixelRatio || 1;
+    this.canvas.width = innerWidth * r;
+    this.canvas.height = innerHeight * r;
+    g.setTransform(r, 0, 0, r, 0, 0);
+    const hw = innerWidth / 2 / this.k, hh = innerHeight / 2 / this.k;
+    const sx = (x: number) => (x - this.cx) * this.k + innerWidth / 2;
+    const sy = (z: number) => (z - this.cz) * this.k + innerHeight / 2;
+    const stroke = (layer: NetLayer, f: NetFeature): void => {
+      if (f.k === 'point') {
+        g.moveTo(sx(f.p[0][0]) + 4, sy(f.p[0][1]));
+        g.arc(sx(f.p[0][0]), sy(f.p[0][1]), 4, 0, 7);
+      } else f.p.forEach((q, i) => (i ? g.lineTo(sx(q[0]), sy(q[1])) : g.moveTo(sx(q[0]), sy(q[1]))));
+    };
+    for (const layer of this.net) {
+      if (this.netOff.has(layer.id)) continue;
+      const point = layer.features[0].k === 'point';
+      if (point && this.k < 0.25) continue; // points would hide the pipes when zoomed far out
+      g.beginPath();
+      for (const f of layer.features) {
+        const b = f.box;
+        if (b[2] < this.cx - hw || b[0] > this.cx + hw || b[3] < this.cz - hh || b[1] > this.cz + hh) continue;
+        stroke(layer, f);
+      }
+      g.strokeStyle = g.fillStyle = layer.color;
+      g.lineWidth = layer.id.startsWith('main') ? 3.5 : layer.id === 'zone' ? 2 : 1.6;
+      if (point) g.fill(); else g.stroke();
+    }
+    if (this.netSel) {
+      g.beginPath();
+      stroke(this.netSel.layer, this.netSel.f);
+      g.strokeStyle = '#ffea00';
+      g.lineWidth = 7;
+      g.stroke();
+    }
+  }
+
+  private pickNetwork(at: Pt): void {
+    const reach = 8 / this.k;
+    let best = reach, found: { layer: NetLayer; f: NetFeature } | null = null;
+    for (const layer of this.net) {
+      if (this.netOff.has(layer.id)) continue;
+      if (layer.features[0].k === 'point' && this.k < 0.25) continue;
+      for (const f of layer.features) {
+        const b = f.box;
+        if (at[0] < b[0] - reach || at[0] > b[2] + reach || at[1] < b[1] - reach || at[1] > b[3] + reach) continue;
+        for (let i = 0; i < f.p.length; i++) {
+          const a = f.p[i], c = f.p[Math.min(i + 1, f.p.length - 1)];
+          const dx = c[0] - a[0], dz = c[1] - a[1];
+          const t = THREE.MathUtils.clamp(((at[0] - a[0]) * dx + (at[1] - a[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+          let d = Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dz);
+          if (f.k === 'point') d *= 0.5; // a valve wins over the pipe under it
+          if (d < best) { best = d; found = { layer, f }; }
+        }
+      }
+    }
+    this.show(null);
+    if (!found) return;
+    this.netSel = found;
+    this.info.style.display = 'block';
+    this.info.innerHTML = `<b>${esc(found.layer.label)}</b><table>${Object.entries(found.f.a).map(([a, v]) => `<tr><th align="left">${esc(a)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+  }
+
   private controls(): void {
     const down = new Map<number, Pt>();
     let moved = 0;
     let hit: Feature | null = null;
     const zoom = (s: number, x: number, y: number): void => {
       const wx = this.cx + (x - innerWidth / 2) / this.k, wz = this.cz + (y - innerHeight / 2) / this.k;
-      this.k = THREE.MathUtils.clamp(this.k * s, 0.1, 40);
+      this.k = THREE.MathUtils.clamp(this.k * s, 0.008, 40);
       this.cx = wx - (x - innerWidth / 2) / this.k;
       this.cz = wz - (y - innerHeight / 2) / this.k;
       this.dirty = true;
@@ -194,7 +323,7 @@ export class View2D {
     };
     this.svg.onpointerup = (e) => { down.delete(e.pointerId); if (down.size || moved >= 6) return;
       this.target = [this.cx + (e.clientX - innerWidth / 2) / this.k, this.cz + (e.clientY - innerHeight / 2) / this.k];
-      this.show(hit);
+      if (hit) this.show(hit); else this.pickNetwork(this.target);
     };
     this.svg.onpointercancel = (e) => { down.delete(e.pointerId); };
     this.root.onwheel = (e) => {

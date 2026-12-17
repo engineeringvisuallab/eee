@@ -17,7 +17,8 @@ import { Vehicle, type DriveInput } from '../vehicles/Vehicle';
 import { JEEP } from '../vehicles/VehicleSpec';
 import { Environment } from '../environment/Environment';
 import { FloatingOrigin } from '../world/FloatingOrigin';
-import { setSitePlayable, setSiteRect, playableOvershoot } from '../world/WorldGrid';
+import { setSitePlayable, setSiteRect, playableOvershoot, insidePlayable } from '../world/WorldGrid';
+import { FarTerrain } from './FarTerrain';
 import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
@@ -69,6 +70,7 @@ export class SiteEngine {
   private time = new Time();
   private loop: GameLoop;
   private view2d?: View2D;
+  private far?: FarTerrain;
   private input: InputManager;
   private cams: CameraController;
   private orbit: OrbitCamera;
@@ -578,6 +580,9 @@ export class SiteEngine {
   }
 
   start(): void {
+    void FarTerrain.load(this.scene, this.physics, this.terrain, this.origin.origin)
+      .then((f) => { this.far = f; })
+      .catch((err) => { console.error(err); this.hud.toast('Outer terrain missing: run encrypt_network.bat', 5000); });
     this.view2d = new View2D(this.renderer.domElement.parentElement ?? document.body, {
       renderer: this.renderer,
       scene: this.scene,
@@ -585,6 +590,7 @@ export class SiteEngine {
       focus: () => (this.cams.isFreeFly ? this.origin.toWorld(this.camera.position, new THREE.Vector3()) : this.driving ? this.jeep.getWorldPosition(new THREE.Vector3()) : this.player.getWorldPosition(new THREE.Vector3())),
       goTo: (x, z) => {
         if (this.driving) { this.hud.toast('Get out of the Jeep first (F)', 2500); return; }
+        if (!insidePlayable(x, z)) { this.hud.toast('That is outside the map', 3000); return; }
         if (!this.cams.isFreeFly) this.toggleFreeFly();
         this.origin.toLocal(new THREE.Vector3(x, this.terrain.heightAt(x, z) + 45, z + 60), this.camera.position);
         this.cams.freeFly.yaw = 0;
@@ -753,6 +759,7 @@ export class SiteEngine {
     this.wtp.update(this.time.elapsed, this.camera, ox, oz);
     this.intake?.update(this.time.elapsed, this.camera, ox, oz);
     setSiteTerrainOrigin(this.origin.origin.x, this.origin.origin.z);
+    this.far?.update([this.player.getWorldPosition(new THREE.Vector3()), this.jeep.getWorldPosition(new THREE.Vector3()), this.origin.toWorld(this.camera.position, new THREE.Vector3())]);
 
     // HUD: where am I (real coordinates)
     const focus = this.cams.isFreeFly ? this.origin.toWorld(this.camera.position, this.tmp) : this.driving ? this.jeep.getWorldPosition(this.tmp) : this.player.getWorldPosition(this.tmp);
