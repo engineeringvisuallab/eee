@@ -48,6 +48,9 @@ export const TILE_CREDIT: Record<TileSource, { text: string; href: string }> = {
   satellite: { text: 'Esri, Maxar, Earthstar Geographics, and the GIS User Community', href: 'https://www.esri.com/en-us/legal/terms/full-master-agreement' },
 };
 
+/** Tile image URL of a source (used by the 3D satellite ground too). */
+export const tileUrl = (src: TileSource, z: number, x: number, y: number): string => SOURCE[src].url(z, x, y);
+
 export class MapTiles {
   private cache = new Map<string, HTMLImageElement>();
 

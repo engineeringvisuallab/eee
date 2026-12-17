@@ -3,6 +3,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { setSitePlayable, setSiteRect } from '../world/WorldGrid';
 import { netFetch } from './netFetch';
 import { APRON, SURROUND, type SiteTerrain } from './SiteTerrain';
+import { siteTerrainMaterial } from './SiteTerrainMaterial';
 
 /** The land round the detailed site, out to the edge of the DEM: 90 m meshes in tiles, ground colliders only near the player. */
 interface Dem { nx: number; nz: number; step: number; x0: number; z0: number; play: [number, number][]; h: string }
@@ -26,7 +27,7 @@ export class FarTerrain {
     const xs = d.play.map((p) => p[0]), zs = d.play.map((p) => p[1]);
     setSiteRect([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]);
     setSitePlayable(d.play);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = siteTerrainMaterial(1.0); // the very same ground as the Afil Gate site (grass, soil, sand, rock + detail textures)
     for (let j = 0; j < d.nz - 1; j += TILE) {
       for (let i = 0; i < d.nx - 1; i += TILE) {
         const lod = new THREE.LOD();
@@ -62,8 +63,7 @@ export class FarTerrain {
   private tile(i0: number, j0: number, skip: number, cx: number, cz: number): THREE.BufferGeometry {
     const d = this.d, t = this.t;
     const ni = Math.ceil(Math.min(TILE, d.nx - 1 - i0) / skip), nj = Math.ceil(Math.min(TILE, d.nz - 1 - j0) / skip);
-    const pos: number[] = [], col: number[] = [], index: number[] = [], inner: boolean[] = [];
-    const low = new THREE.Color(0x4f7040), high = new THREE.Color(0x8a8b5c), c = new THREE.Color();
+    const pos: number[] = [], index: number[] = [], inner: boolean[] = [];
     for (let j = 0; j <= nj; j++) {
       for (let i = 0; i <= ni; i++) {
         let x = d.x0 + Math.min(d.nx - 1, i0 + i * skip) * d.step, z = d.z0 + Math.min(d.nz - 1, j0 + j * skip) * d.step;
@@ -75,8 +75,6 @@ export class FarTerrain {
         }
         const y = this.outside(x, z) < APRON + 60 ? t.farHeight(x, z) - 0.8 : this.height(x, z);
         pos.push(x - cx, y, z - cz);
-        c.lerpColors(low, high, THREE.MathUtils.clamp(y / 10, 0, 1));
-        col.push(c.r, c.g, c.b);
       }
     }
     for (let j = 0; j < nj; j++) {
@@ -88,7 +86,7 @@ export class FarTerrain {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('aRoad', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2)); // no painted road on the ground (roads are strips, see LandLayer)
     g.setIndex(index);
     g.computeVertexNormals();
     return g;

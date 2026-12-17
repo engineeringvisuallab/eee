@@ -16,7 +16,7 @@ export function offsetLine(pts: [number, number][], off: number): [number, numbe
 }
 
 /** Road surface textures: asphalt with the markings of the street view (white edge lines, dashed centre line) or a bazar dirt road. */
-function roadTexture(kind: string): THREE.CanvasTexture {
+export function roadTexture(kind: string): THREE.CanvasTexture {
   const W = 128;
   const H = 512; // one repeat = 12 m of road
   const c = document.createElement('canvas');
