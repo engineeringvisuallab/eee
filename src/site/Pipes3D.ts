@@ -3,8 +3,10 @@ import { netFetch } from './netFetch';
 import type { SiteTerrain } from './SiteTerrain';
 
 /** The network near the viewer in 3D: pipes under the ground, drawn through it so that they can be seen. J or the button hides them. */
-interface Layer { id: string; color: string; features: { k: string; p: [number, number][]; a: Record<string, unknown> }[] }
-interface Seg { layer: Layer; a: [number, number]; b: [number, number]; r: number }
+interface Feature { k: string; p: [number, number][]; a: Record<string, unknown> }
+interface Layer { id: string; label: string; color: string; features: Feature[] }
+interface Seg { layer: Layer; f: Feature; a: [number, number]; b: [number, number]; r: number }
+const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const CELL = 200; // m
 const REACH = 2; // cells each way: about 500 m
 const COVER = 1; // m below ground
@@ -17,14 +19,17 @@ export class Pipes3D {
   private tube = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(Math.PI / 2);
   private ball = new THREE.SphereGeometry(1, 10, 8);
   private shown = true;
+  private info = document.createElement('div');
+  private mark?: THREE.Group;
+  private picked?: Seg;
   private button = document.createElement('button');
 
-  static async load(scene: THREE.Scene, terrain: SiteTerrain, origin: THREE.Vector3): Promise<Pipes3D> {
+  static async load(scene: THREE.Scene, camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, terrain: SiteTerrain, origin: THREE.Vector3): Promise<Pipes3D> {
     const net = await netFetch<{ layers: Layer[] }>('network.bin');
-    return new Pipes3D(net.layers.filter((l) => l.id !== 'zone' && l.id !== 'dma'), scene, terrain, origin);
+    return new Pipes3D(net.layers.filter((l) => l.id !== 'zone' && l.id !== 'dma'), scene, terrain, origin, camera, canvas);
   }
 
-  private constructor(layers: Layer[], scene: THREE.Scene, private t: SiteTerrain, private origin: THREE.Vector3) {
+  private constructor(layers: Layer[], scene: THREE.Scene, private t: SiteTerrain, private origin: THREE.Vector3, private camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
     const put = (s: Seg) => {
       const key = `${Math.floor((s.a[0] + s.b[0]) / 2 / CELL)},${Math.floor((s.a[1] + s.b[1]) / 2 / CELL)}`;
       const list = this.cells.get(key);
@@ -35,12 +40,12 @@ export class Pipes3D {
       for (const f of layer.features) {
         // drawn thicker than real so that small pipes can be seen
         const r = Math.max(0.15, (Number(f.a.D) || 0) / 2000);
-        if (f.k === 'point') put({ layer, a: f.p[0], b: f.p[0], r: 0.6 });
+        if (f.k === 'point') put({ layer, f, a: f.p[0], b: f.p[0], r: 0.6 });
         else for (let i = 1; i < f.p.length; i++) {
           const a = f.p[i - 1], b = f.p[i];
           const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 30));
           const at = (k: number): [number, number] => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
-          for (let k = 0; k < n; k++) put({ layer, a: at(k), b: at(k + 1), r });
+          for (let k = 0; k < n; k++) put({ layer, f, a: at(k), b: at(k + 1), r });
         }
       }
     }
@@ -56,6 +61,50 @@ export class Pipes3D {
     button.onclick = () => { flip(); button.blur(); };
     window.addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat && !(e.target instanceof HTMLInputElement)) flip(); });
     document.body.append(button);
+    this.info.style.cssText = 'position:fixed;left:8px;top:90px;z-index:900;display:none;max-width:min(340px,75vw);max-height:55vh;overflow:auto;padding:8px 10px;border-radius:8px;background:#fff;color:#123;font:13px system-ui;box-shadow:0 2px 8px #0004';
+    document.body.append(this.info);
+    this.mats.set('mark', new THREE.MeshBasicMaterial({ color: 0xffea00, depthTest: false, transparent: true }));
+    // a click (not a drag): at the pointer, or at the screen centre while the mouse is captured
+    let down: { x: number; y: number; locked: boolean } | null = null;
+    canvas.addEventListener('pointerdown', (e) => { down = e.button === 0 ? { x: e.clientX, y: e.clientY, locked: !!document.pointerLockElement } : null; });
+    canvas.addEventListener('pointerup', (e) => {
+      if (!down || !this.group.visible || (!down.locked && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)) return;
+      const box = canvas.getBoundingClientRect();
+      this.pick(down.locked ? new THREE.Vector2() : new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), box.height);
+    });
+  }
+
+  private pick(at: THREE.Vector2, height: number): void {
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(at, this.camera);
+    const ray = caster.ray, a = new THREE.Vector3(), b = new THREE.Vector3(), on = new THREE.Vector3();
+    const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / height; // m per px at 1 m
+    let best = 1, found: Seg | undefined;
+    for (const key of this.built.keys()) {
+      for (const s of this.cells.get(key)!) {
+        a.set(s.a[0] - this.origin.x, this.t.heightAt(s.a[0], s.a[1]) - COVER, s.a[1] - this.origin.z);
+        b.set(s.b[0] - this.origin.x, this.t.heightAt(s.b[0], s.b[1]) - COVER, s.b[1] - this.origin.z);
+        const d = Math.sqrt(ray.distanceSqToSegment(a, b, on));
+        // miss distance as a share of the reach allowed there (8 px); a valve wins over the pipe under it
+        const score = (d / (s.r + 8 * perPixel * on.distanceTo(ray.origin))) * (s.a === s.b ? 0.5 : 1);
+        if (score < best) { best = score; found = s; }
+      }
+    }
+    this.select(found);
+  }
+
+  private select(s?: Seg): void {
+    this.picked = s;
+    if (this.mark) { this.group.remove(this.mark); this.mark = undefined; }
+    this.info.style.display = s ? 'block' : 'none';
+    if (!s) return;
+    const segs = [...this.built.keys()].flatMap((k) => this.cells.get(k)!).filter((q) => q.f === s.f);
+    const layer = { ...s.layer, id: 'mark' };
+    this.mark = this.build(segs.map((q) => ({ ...q, layer, r: q.r * 1.5, b: q.a === q.b ? q.a : q.b })));
+    for (const m of this.mark.children) m.renderOrder += 5;
+    this.group.add(this.mark);
+    this.info.innerHTML = `<b>${esc(s.layer.label)}</b> <button style="float:right">✕</button><table>${Object.entries(s.f.a).map(([k, v]) => `<tr><th align="left">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+    this.info.querySelector('button')!.onclick = () => this.select(undefined);
   }
 
   private build(segs: Seg[]): THREE.Group {
@@ -93,6 +142,7 @@ export class Pipes3D {
   update(at: { x: number; z: number } | null): void {
     this.button.style.display = at ? '' : 'none';
     this.group.visible = this.shown && at !== null;
+    this.info.style.display = this.group.visible && this.picked ? 'block' : 'none';
     if (!this.group.visible || !at) return;
     this.group.position.set(-this.origin.x, 0, -this.origin.z);
     const ci = Math.floor(at.x / CELL), cj = Math.floor(at.z / CELL);

@@ -587,7 +587,7 @@ export class SiteEngine {
     void FarTerrain.load(this.scene, this.physics, this.terrain, this.origin.origin)
       .then(async (f) => { this.far = f; this.land = await LandLayer.load(this.scene, this.terrain, this.origin.origin); })
       .catch((err) => { console.error(err); this.hud.toast('Outer terrain missing: run encrypt_network.bat', 5000); });
-    void Pipes3D.load(this.scene, this.terrain, this.origin.origin)
+    void Pipes3D.load(this.scene, this.camera, this.renderer.domElement, this.terrain, this.origin.origin)
       .then((p) => { this.net3d = p; })
       .catch((err) => console.error(err));
     this.view2d = new View2D(this.renderer.domElement.parentElement ?? document.body, {
