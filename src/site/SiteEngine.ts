@@ -20,6 +20,7 @@ import { FloatingOrigin } from '../world/FloatingOrigin';
 import { setSitePlayable, setSiteRect, playableOvershoot, insidePlayable } from '../world/WorldGrid';
 import { FarTerrain } from './FarTerrain';
 import { LandLayer } from './LandLayer';
+import { Pipes3D } from './Pipes3D';
 import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import { SiteTerrain, loadSiteData } from './SiteTerrain';
 import { SiteWorld, type SiteLayout } from './SiteWorld';
@@ -73,6 +74,7 @@ export class SiteEngine {
   private view2d?: View2D;
   private far?: FarTerrain;
   private land?: LandLayer;
+  private net3d?: Pipes3D;
   private input: InputManager;
   private cams: CameraController;
   private orbit: OrbitCamera;
@@ -585,6 +587,9 @@ export class SiteEngine {
     void FarTerrain.load(this.scene, this.physics, this.terrain, this.origin.origin)
       .then(async (f) => { this.far = f; this.land = await LandLayer.load(this.scene, this.terrain, this.origin.origin); })
       .catch((err) => { console.error(err); this.hud.toast('Outer terrain missing: run encrypt_network.bat', 5000); });
+    void Pipes3D.load(this.scene, this.terrain, this.origin.origin)
+      .then((p) => { this.net3d = p; })
+      .catch((err) => console.error(err));
     this.view2d = new View2D(this.renderer.domElement.parentElement ?? document.body, {
       renderer: this.renderer,
       scene: this.scene,
@@ -642,7 +647,7 @@ export class SiteEngine {
   };
 
   private render = (dt: number, alpha: number): void => {
-    if (this.view2d?.active) { this.land?.update(null); this.view2d.render(); return; }
+    if (this.view2d?.active) { this.land?.update(null); this.net3d?.update(null); this.view2d.render(); return; }
     const inp = this.input;
     if (inp.touchEnabled) inp.setTouchMode(this.cams.isFreeFly ? 'fly' : this.driving ? 'car' : 'foot', {});
     // F / Enter: get in / out of the Jeep
@@ -761,6 +766,7 @@ export class SiteEngine {
     this.wtp.update(this.time.elapsed, this.camera, ox, oz);
     this.intake?.update(this.time.elapsed, this.camera, ox, oz);
     setSiteTerrainOrigin(this.origin.origin.x, this.origin.origin.z);
+    this.net3d?.update(this.origin.toWorld(this.camera.position, new THREE.Vector3()));
     this.land?.update(this.origin.toWorld(this.camera.position, new THREE.Vector3()));
     this.far?.update([this.player.getWorldPosition(new THREE.Vector3()), this.jeep.getWorldPosition(new THREE.Vector3()), this.origin.toWorld(this.camera.position, new THREE.Vector3())]);
 
