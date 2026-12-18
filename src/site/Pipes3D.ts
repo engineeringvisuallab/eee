@@ -15,8 +15,8 @@ interface Layer { id: string; label: string; color: string; features: Feature[] 
 /** r: drawn radius of the ghost / the click reach; rr: real radius; cover: ground to the pipe crown (m). */
 interface Seg { layer: Layer; f: Feature; a: [number, number]; b: [number, number]; r: number; rr: number; cover: number; last?: boolean }
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const CELL = 200; // m
-const REACH = 2; // cells each way: about 500 m
+const CELL = 100; // m
+const REACH = 1; // cells each way: the pipes 100 - 200 m round the viewer are built (enough for walking)
 export const coverFor = (dnMm: number): number => (dnMm <= 200 ? 1.0 : dnMm <= 400 ? 1.2 : 1.5);
 /** Chambers by layer: inside size (m), colour of the valve body inside. */
 const CHAMBER: Record<string, { S: number; body?: number }> = {

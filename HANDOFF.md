@@ -38,3 +38,6 @@ SatelliteGround.ts (new), Pipes3D.ts, FarTerrain.ts, LandLayer.ts, SiteRoads.ts 
 
 ## Not tested in a browser
 Type-checked only (the uploaded zip lacks some files, so a full build was not possible). First things to look at: tile seams / texture colour in Satellite, pipe look at 500 m, frame rate with Satellite on.
+
+## v1.2
+- Pipes / chambers are built only 100 - 200 m round the viewer (Pipes3D CELL = 100, REACH = 1) instead of about 500 m: lighter for walking. Raise REACH for a wider view (free camera).
